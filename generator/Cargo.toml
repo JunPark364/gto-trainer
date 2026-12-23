@@ -1,0 +1,16 @@
+[package]
+name = "generator"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Pre-solves hold'em hands into problem files for the trainer"
+
+[dependencies]
+# bincode is left off: the pinned revision does not build with bincode 2.0.1.
+postflop-solver = { git = "https://github.com/b-inary/postflop-solver", rev = "9d1509fe5077d019825f833eed04b16d342dfda1", default-features = false, features = ["rayon"] }
+rayon = "1.10"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
