@@ -13,6 +13,9 @@ on:
       seed:
         description: First seed. Use one that no earlier run has used.
         required: true
+      from_run:
+        description: Solve nothing and collect the problems of this earlier run (its id)
+        default: ''
 
 permissions:
   contents: read
@@ -21,6 +24,7 @@ concurrency: problems
 
 jobs:
   plan:
+    if: ${{ !inputs.from_run }}
     runs-on: ubuntu-latest
     outputs:
       seeds: ${{ steps.seeds.outputs.seeds }}
@@ -67,13 +71,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: new
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - run: node merge.mjs web/data new/*
-      - run: npm test
       - name: Commit
         env:
           SEED: ${{ inputs.seed }}
@@ -83,3 +89,5 @@ jobs:
           git add web/data
           git commit -m "Add problems from seed $SEED"
           git push
+      # After the commit, so that problems that fail are there to be looked at.
+      - run: npm test
