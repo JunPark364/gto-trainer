@@ -30,6 +30,12 @@ for (const problem of problems) {
       // Chips are neither made nor lost.
       const total = stacks.reduce((a, b) => a + b, 0) + pot;
       assert.ok(Math.abs(total - problem.players * problem.stack) < 1e-6, `${choices}: ${total}`);
+      if (node.how === 'stop') {
+        assert.ok(['three_way', 'off_line', 'preflop_only'].includes(node.why));
+        assert.equal(hand.street, 0);
+        assert.equal(others.length, node.why === 'three_way' ? 2 : 1);
+        return;
+      }
       // The generator's result matches the table. Uncalled chips go back first.
       const ante = hero === problem.players - 1 ? 1 : 0;
       const start = problem.stack - ante;
@@ -57,9 +63,26 @@ for (const problem of problems) {
 test('grades by EV lost, more gently before the flop', () => {
   const node = (street) => ({ street, pot: 10, options: [{ ev: 2, f: 0.9 }, { ev: 1.7, f: 0.1 }, { ev: 0, f: 0 }] });
   assert.equal(grade(node(1), 0).mark, 'best');
-  assert.deepEqual([grade(node(1), 1).mark, grade(node(0), 1).mark], ['small', 'close']);
+  assert.deepEqual([grade(node(1), 1).mark, grade(node(0), 1).mark], ['small', 'mixed']);
   assert.deepEqual([grade(node(1), 2).mark, grade(node(0), 2).mark], ['big', 'small']);
   assert.equal(grade(node(0), 1).loss, 0);
+});
+
+test('never calls an option GTO does not take right, however close its EV', () => {
+  for (const street of [0, 1, 2, 3]) {
+    const node = { street, pot: 10, options: [{ ev: 2, f: 1 }, { ev: 2, f: 0 }, { ev: 1.95, f: 0.004 }, { ev: 1.95, f: 0.03 }] };
+    assert.deepEqual([0, 1, 2, 3].map((i) => grade(node, i).mark), ['best', 'never', 'never', 'mixed']);
+  }
+});
+
+test('calling before a raise is a limp', () => {
+  const tree = { t: 'act', seat: 0, act: 'call', to: 0, next: { t: 'act', seat: 1, act: 'raise', to: 4, next: { t: 'act', seat: 0, act: 'call', to: 0, next: {} } } };
+  const hand = new Hand({ players: 3, stack: 20, hero: 2, tree });
+  hand.step();
+  assert.equal(hand.labels[0], '림프');
+  hand.step();
+  hand.step();
+  assert.equal(hand.labels[0], '콜');
 });
 
 test('the big blind pays the ante on top of the blind', () => {

@@ -10,12 +10,21 @@ mod problem;
 
 use cards::{Rng, Tables};
 use preflop::{Preflop, ANTE};
-use problem::{Builder, Deal};
+use problem::{Builder, Deal, Situation};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Instant;
 
 const STACKS: [f32; 8] = [10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 75.0, 100.0];
+/// How often each kind of first decision comes up, out of 10. Dealt at random, almost every hand
+/// would be a fold, or the big blind facing a raise.
+const SITUATIONS: [(Situation, usize); 5] = [
+    (Situation::FirstIn, 3),
+    (Situation::Raised, 3),
+    (Situation::BigBlind, 2),
+    (Situation::Limped, 1),
+    (Situation::RaisedAndCalled, 1),
+];
 const PREFLOP_ITERATIONS: usize = 300;
 
 fn main() {
@@ -54,17 +63,30 @@ fn main() {
         let gain = table.solve(PREFLOP_ITERATIONS);
         let preflop_seconds = start.elapsed().as_secs_f64();
 
-        let deal = (0..200_000).find_map(|_| {
-            let b = Builder::new(&table, Deal::random(rng.next() >> 16, players));
-            let look = b.outlook()?;
-            let fits = if wants_flop {
-                look.main_line_sees_flop && look.flops.len() <= 2
-            } else {
-                look.flops.is_empty() && look.gap < 0.3
-            };
-            fits.then_some(b)
-        });
-        let Some(mut builder) = deal else {
+        let mut draw = rng.below(10);
+        let (wanted, _) = SITUATIONS
+            .into_iter()
+            .find(|&(_, weight)| {
+                let hit = draw < weight;
+                draw = draw.wrapping_sub(weight);
+                hit
+            })
+            .unwrap();
+        let mut find = |wanted: Option<Situation>| {
+            (0..100_000).find_map(|_| {
+                let b = Builder::new(&table, Deal::random(rng.next() >> 16, players), !wants_flop);
+                let look = b.outlook()?;
+                let fits = if wants_flop {
+                    look.main_line_sees_flop && look.flops.len() <= 2
+                } else {
+                    look.gap < 0.3
+                };
+                (fits && wanted.is_none_or(|w| w == look.situation)).then_some((b, look.situation))
+            })
+        };
+        // Some situations can't come up, such as a caller in between with three players.
+        let deal = find(Some(wanted)).or_else(|| find(None));
+        let Some((mut builder, situation)) = deal else {
             eprintln!("seed {}: {players} players, {stack} BB: no fitting deal", seed + i);
             continue;
         };
@@ -78,9 +100,9 @@ fn main() {
         };
         let id = problem["id"].as_str().unwrap();
         write(&format!("{id}.json"), &problem);
-        record("index.json", json!({"id": id, "players": players, "stack": stack, "flop": wants_flop}));
+        record("index.json", json!({"id": id, "players": players, "stack": stack, "flop": wants_flop, "situation": situation.name()}));
         let entry = json!({
-            "id": id, "seed": seed + i, "players": players, "stack": stack,
+            "id": id, "seed": seed + i, "players": players, "stack": stack, "situation": situation.name(),
             "bytes": problem.to_string().len(),
             "seconds": tenth(start.elapsed().as_secs_f64()),
             "preflop_seconds": tenth(preflop_seconds),
