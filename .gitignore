@@ -2,3 +2,5 @@ target/
 *.bin
 /out/
 /new/
+/node_modules/
+/.wrangler/

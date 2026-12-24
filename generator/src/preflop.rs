@@ -163,6 +163,10 @@ impl<'a> Preflop<'a> {
         game
     }
 
+    pub fn tables(&self) -> &Tables {
+        self.tables
+    }
+
     /// The big blind also pays the ante, so it can bet that much less.
     pub fn cap(&self, player: usize) -> f32 {
         self.stack - if player == self.players - 1 { self.ante } else { 0.0 }

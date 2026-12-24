@@ -148,6 +148,56 @@ fn option((name, to): (&str, f32), freq: f32, ev: f32, next: Value) -> Value {
     json!({"act": name, "to": round(to, 2), "f": round(freq, 3), "ev": round(ev, 3), "next": next})
 }
 
+/// What a bet, raise or all-in meets: how often it takes the pot at once, and the player's equity
+/// against the hands that go on.
+struct Answer {
+    fold: f32,
+    equity: Option<f32>,
+}
+
+impl Answer {
+    fn add_to(&self, option: &mut Value) {
+        option["fold"] = json!(round(self.fold, 3));
+        if let Some(e) = self.equity {
+            option["eq"] = json!(round(e, 3));
+        }
+    }
+}
+
+/// Reads the answer to the bet just played, for one exact hand of the player.
+fn answer(game: &mut PostFlopGame, side: usize, hand: usize) -> Option<Answer> {
+    let here = game.history().to_vec();
+    let (a, b) = game.private_cards(side)[hand];
+    let actions = game.available_actions();
+    let theirs = game.private_cards(1 - side).to_vec();
+    let strategy = game.strategy();
+    let weights = game.weights(1 - side).to_vec();
+    // How much of the other player's range takes each action. Our own cards can't be in it.
+    let mass: Vec<f32> = (0..actions.len())
+        .map(|x| {
+            (0..theirs.len())
+                .filter(|&i| ![theirs[i].0, theirs[i].1].iter().any(|c| [a, b].contains(c)))
+                .map(|i| weights[i] * strategy[x * theirs.len() + i])
+                .sum()
+        })
+        .collect();
+    let total: f32 = mass.iter().sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let (mut on, mut equity) = (0.0, 0.0);
+    for x in (0..actions.len()).filter(|&x| actions[x] != Action::Fold && mass[x] > 0.0) {
+        game.play(x);
+        game.cache_normalized_weights();
+        equity += mass[x] * game.equity(side)[hand];
+        on += mass[x];
+        game.apply_history(&here);
+    }
+    // Too few hands go on to say anything about them.
+    let equity = (on / total > 0.002).then(|| equity / on);
+    Some(Answer { fold: 1.0 - on / total, equity })
+}
+
 impl<'a> Builder<'a> {
     pub fn new(table: &'a Preflop<'a>, deal: Deal, preflop_only: bool) -> Self {
         Builder { table, deal, preflop_only, solves: Vec::new(), flops: HashMap::new() }
@@ -223,7 +273,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn build(&mut self) -> Result<Value, String> {
-        let tree = self.preflop(0, &[[1.0; CLASSES]; 8])?;
+        let tree = self.preflop(0, &[[1.0; CLASSES]; 8], None)?;
         let d = &self.deal;
         Ok(json!({
             "id": format!("{:x}", d.seed),
@@ -237,7 +287,40 @@ impl<'a> Builder<'a> {
         }))
     }
 
-    fn preflop(&mut self, id: usize, reach: &[[f32; CLASSES]; 8]) -> Result<Value, String> {
+    /// The same as `answer`, for a raise before the flop: the others decide one after the other, and
+    /// the equity is against the first one who goes on.
+    fn preflop_answer(&self, mut id: usize, reach: &[[f32; CLASSES]; 8], h: usize) -> Answer {
+        let tables = self.table.tables();
+        let (mut all_fold, mut on, mut equity) = (1.0, 0.0, 0.0);
+        while let Kind::Decision { player, children, .. } = &self.table.nodes[id].kind {
+            let fold = self.table.average(id)[0];
+            let (mut total, mut stays, mut won) = (0.0, 0.0, 0.0);
+            for v in 0..CLASSES {
+                let w = tables.prob[h][v] * reach[*player][v];
+                total += w;
+                stays += w * (1.0 - fold[v]);
+                won += w * (1.0 - fold[v]) * tables.equity[h][v];
+            }
+            let total = f32::max(total, 1e-12);
+            on += all_fold * stays / total;
+            equity += all_fold * won / total;
+            all_fold *= 1.0 - stays / total;
+            id = children[0];
+        }
+        Answer { fold: all_fold, equity: (on > 0.002).then(|| equity / on) }
+    }
+
+    /// Equity against the range of one opponent before the flop.
+    fn preflop_equity(&self, range: &[f32; CLASSES], h: usize) -> f64 {
+        let tables = self.table.tables();
+        let w = |v: usize| tables.prob[h][v] * range[v];
+        let total: f32 = (0..CLASSES).map(w).sum();
+        let won: f32 = (0..CLASSES).map(|v| w(v) * tables.equity[h][v]).sum();
+        round(won / total.max(1e-12), 3)
+    }
+
+    /// `rival` is whoever raised last, or limped in first when nobody raised.
+    fn preflop(&mut self, id: usize, reach: &[[f32; CLASSES]; 8], rival: Option<usize>) -> Result<Value, String> {
         let table = self.table;
         let node = &table.nodes[id];
         let hero = self.deal.hero;
@@ -295,7 +378,9 @@ impl<'a> Builder<'a> {
                 if p != hero {
                     let a = self.rng(id as u64).pick(&mix);
                     let (name, to) = preflop_action(actions[a]);
-                    let next = self.preflop(children[a], &after(a))?;
+                    let enters = matches!(actions[a], Act::Raise(_) | Act::AllIn(_)) || (actions[a] == Act::Call && rival.is_none());
+                    let rival = if enters { Some(p) } else { rival };
+                    let next = self.preflop(children[a], &after(a), rival)?;
                     return Ok(json!({"t": "act", "seat": p, "act": name, "to": round(to, 2), "next": next}));
                 }
                 let ev = table.ev(id, h);
@@ -303,11 +388,19 @@ impl<'a> Builder<'a> {
                 for (a, &child) in children.iter().enumerate() {
                     let next = match actions[a] {
                         Act::Fold => end("fold", "villain", -node.paid[p]),
-                        _ => self.preflop(child, &after(a))?,
+                        _ => self.preflop(child, &after(a), rival)?,
                     };
-                    options.push(option(preflop_action(actions[a]), mix[a], ev[a], next));
+                    let mut value = option(preflop_action(actions[a]), mix[a], ev[a], next);
+                    if matches!(actions[a], Act::Raise(_) | Act::AllIn(_)) {
+                        self.preflop_answer(child, &after(a), h).add_to(&mut value);
+                    }
+                    options.push(value);
                 }
-                Ok(json!({"t": "hero", "street": 0, "pot": round(node.pot, 2), "options": options}))
+                let mut value = json!({"t": "hero", "street": 0, "pot": round(node.pot, 2), "options": options});
+                if let Some(q) = rival {
+                    value["eq"] = json!(self.preflop_equity(&reach[q], h));
+                }
+                Ok(value)
             }
         }
     }
@@ -445,16 +538,23 @@ impl<'a> Builder<'a> {
         let street = game.current_board().len() - 2;
         game.cache_normalized_weights();
         let ev = game.expected_values_detail(side);
+        let equity = game.equity(side)[hand];
         let mut options = Vec::new();
         for (a, &action) in actions.iter().enumerate() {
             game.play(a);
             let deeper = format!("{path}/options/{a}/next");
+            let is_bet = matches!(action, Action::Bet(_) | Action::Raise(_) | Action::AllIn(_));
+            let met = if is_bet { answer(game, side, hand) } else { None };
             let next = self.line(game, pot, added, hands, river, turns, &deeper, action);
             game.apply_history(&here);
-            options.push(option(postflop_action(action), mix[a], ev[a * n + hand] / UNIT, next));
+            let mut value = option(postflop_action(action), mix[a], ev[a * n + hand] / UNIT, next);
+            if let Some(met) = met {
+                met.add_to(&mut value);
+            }
+            options.push(value);
         }
         let total = bb(pot.start_pot + mine + theirs);
-        json!({"t": "hero", "street": street, "pot": round(total, 2), "options": options})
+        json!({"t": "hero", "street": street, "pot": round(total, 2), "eq": round(equity, 3), "options": options})
     }
 }
 

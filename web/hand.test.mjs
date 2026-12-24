@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { Hand, grade, replay } from './hand.js';
+import { explain } from './why.js';
 
 const dir = process.env.DATA ?? new URL('./data/', import.meta.url).pathname;
 const problems = readdirSync(dir)
@@ -18,6 +19,19 @@ function everyLine(problem, check, onDecision = () => {}) {
     hand.node.options.forEach((_, i) => visit([...choices, i]));
   };
   visit([]);
+}
+
+/** Where a call leads straight to the showdown, its EV follows from the equity alone. */
+function checkEquity(hand) {
+  const { eq, options, street, pot } = hand.node;
+  if (street > 0) assert.ok(eq >= 0 && eq <= 1, `equity ${eq}`);
+  for (const o of options) if (['bet', 'raise', 'allin'].includes(o.act) && o.fold != null) assert.ok(o.fold >= 0 && o.fold <= 1);
+  const call = options.find((o) => o.act === 'call');
+  if (eq == null || call?.next.how !== 'showdown') return;
+  const owed = Math.max(...hand.bets) - hand.bets[hand.hero];
+  const pays = Math.min(owed, hand.stacks[hand.hero]);
+  const ev = eq * (pot - (owed - pays) + pays) - pays;
+  assert.ok(Math.abs(ev - call.ev) < 0.02 * pot, `equity ${eq} gives ${ev}, the solver says ${call.ev}`);
 }
 
 test('there are problems to check', () => assert.ok(problems.length > 0));
@@ -49,6 +63,16 @@ for (const problem of problems) {
     }, (hand) => {
       const { options, pot } = hand.node;
       assert.ok(Math.abs(pot - hand.pot) < 0.02, `pot ${pot} against ${hand.pot}`);
+      checkEquity(hand);
+      options.forEach((_, i) => {
+        hand.decisions = [];
+        const { node, folded, bets, stacks, labels } = hand;
+        Object.assign(hand, { folded: [...folded], bets: [...bets], stacks: [...stacks], labels: [...labels] });
+        hand.choose(i);
+        const text = explain(hand.decisions[0]).join(' ');
+        assert.ok(text.length > 20 && !/undefined|NaN|null|Infinity/.test(text), text);
+        Object.assign(hand, { node, folded, bets, stacks, labels });
+      });
       const sum = options.reduce((a, o) => a + o.f, 0);
       assert.ok(Math.abs(sum - 1) < 0.01, `frequencies add up to ${sum}`);
       // Whatever GTO does is close to the best EV.
