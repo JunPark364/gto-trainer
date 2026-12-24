@@ -67,6 +67,8 @@ pub struct Outlook {
     pub main_line_sees_flop: bool,
     /// EV gap between the two best first choices, in BB.
     pub gap: f32,
+    /// Folding at once is what the solver does most with this hand.
+    pub best_is_fold: bool,
 }
 
 pub struct Builder<'a> {
@@ -165,7 +167,7 @@ impl<'a> Builder<'a> {
     /// or gets no decision at all.
     pub fn outlook(&self) -> Option<Outlook> {
         let mut look =
-            Outlook { situation: Situation::FirstIn, flops: Vec::new(), main_line_sees_flop: false, gap: -1.0 };
+            Outlook { situation: Situation::FirstIn, flops: Vec::new(), main_line_sees_flop: false, gap: -1.0, best_is_fold: false };
         self.scout(0, true, &mut look)?;
         (look.gap >= 0.0).then_some(look)
     }
@@ -202,13 +204,14 @@ impl<'a> Builder<'a> {
                 if *no_call {
                     return None;
                 }
+                let best = (0..mix.len()).max_by(|&a, &b| mix[a].total_cmp(&mix[b])).unwrap();
                 if look.gap < 0.0 {
                     look.situation = self.situation(&self.table.nodes[id].paid[..self.table.players]);
                     let mut ev = self.table.ev(id, h);
                     ev.sort_by(|a, b| b.total_cmp(a));
                     look.gap = ev[0] - ev[1];
+                    look.best_is_fold = actions[best] == Act::Fold;
                 }
-                let best = (0..mix.len()).max_by(|&a, &b| mix[a].total_cmp(&mix[b])).unwrap();
                 for (a, &child) in children.iter().enumerate() {
                     if actions[a] != Act::Fold {
                         self.scout(child, main && a == best, look)?;

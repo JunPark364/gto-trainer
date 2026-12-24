@@ -59,6 +59,9 @@ fn main() {
         // 7 of 10 problems can go past the flop, the others are preflop decisions only.
         let wants_flop = rng.below(10) < 7;
 
+        // Hands that go past the flop never start with a fold, so most of the others do.
+        let wants_fold = !wants_flop && rng.below(3) < 2;
+
         let mut table = Preflop::new(players, stack, ANTE, false, &tables);
         let gain = table.solve(PREFLOP_ITERATIONS);
         let preflop_seconds = start.elapsed().as_secs_f64();
@@ -79,7 +82,7 @@ fn main() {
                 let fits = if wants_flop {
                     look.main_line_sees_flop && look.flops.len() <= 2
                 } else {
-                    look.gap < 0.3
+                    look.gap < 0.3 && look.best_is_fold == wants_fold
                 };
                 (fits && wanted.is_none_or(|w| w == look.situation)).then_some((b, look.situation))
             })
@@ -100,7 +103,7 @@ fn main() {
         };
         let id = problem["id"].as_str().unwrap();
         write(&format!("{id}.json"), &problem);
-        record("index.json", json!({"id": id, "players": players, "stack": stack, "flop": wants_flop, "situation": situation.name()}));
+        record("index.json", json!({"id": id, "players": players, "stack": stack, "flop": wants_flop, "fold": wants_fold, "situation": situation.name()}));
         let entry = json!({
             "id": id, "seed": seed + i, "players": players, "stack": stack, "situation": situation.name(),
             "bytes": problem.to_string().len(),

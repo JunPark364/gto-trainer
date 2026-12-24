@@ -1,0 +1,85 @@
+# Solves new problems on GitHub's machines and commits them to the branch it was started on.
+name: Make problems
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Machines (up to 20 run at once)
+        default: '20'
+      count:
+        description: Problems per machine
+        default: '15'
+      seed:
+        description: First seed. Use one that no earlier run has used.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: problems
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      seeds: ${{ steps.seeds.outputs.seeds }}
+    steps:
+      - id: seeds
+        env:
+          JOBS: ${{ inputs.jobs }}
+          COUNT: ${{ inputs.count }}
+          SEED: ${{ inputs.seed }}
+        run: echo "seeds=$(seq "$SEED" "$COUNT" "$((SEED + (JOBS - 1) * COUNT))" | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  solve:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJson(needs.plan.outputs.seeds) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        working-directory: generator
+        run: cargo build --release
+        env:
+          RUSTFLAGS: -C target-cpu=native
+      - name: Solve
+        working-directory: generator
+        env:
+          COUNT: ${{ inputs.count }}
+          SEED: ${{ matrix.seed }}
+        run: ./target/release/generator ../out "$COUNT" "$SEED"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: problems-${{ matrix.seed }}
+          path: out
+          retention-days: 7
+
+  commit:
+    needs: solve
+    # Keeps what was solved even if one machine failed.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: new
+      - run: node merge.mjs web/data new/*
+      - run: npm test
+      - name: Commit
+        env:
+          SEED: ${{ inputs.seed }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add web/data
+          git commit -m "Add problems from seed $SEED"
+          git push
