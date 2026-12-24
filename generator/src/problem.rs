@@ -32,8 +32,36 @@ impl Deal {
     }
 }
 
+/// What has happened before the player's first decision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Situation {
+    /// Nobody has entered the pot.
+    FirstIn,
+    /// Limpers only.
+    Limped,
+    /// One raise, no caller, and the player is not the big blind.
+    Raised,
+    /// One raise, no caller, and the player is the big blind.
+    BigBlind,
+    /// One raise and at least one caller.
+    RaisedAndCalled,
+}
+
+impl Situation {
+    pub fn name(self) -> &'static str {
+        match self {
+            Situation::FirstIn => "first_in",
+            Situation::Limped => "limped",
+            Situation::Raised => "raised",
+            Situation::BigBlind => "big_blind",
+            Situation::RaisedAndCalled => "raised_and_called",
+        }
+    }
+}
+
 /// What the player can run into preflop, before any flop is solved.
 pub struct Outlook {
+    pub situation: Situation,
     pub flops: Vec<usize>,
     /// The solver's own favourite line for this hand gets to a flop.
     pub main_line_sees_flop: bool,
@@ -44,6 +72,8 @@ pub struct Outlook {
 pub struct Builder<'a> {
     table: &'a Preflop<'a>,
     deal: Deal,
+    /// Stop when the flop comes: the problem is about the preflop decisions only.
+    preflop_only: bool,
     /// Accuracy and cost of every postflop solve.
     pub solves: Vec<Value>,
     flops: HashMap<usize, Value>,
@@ -107,13 +137,18 @@ fn end(how: &str, win: &str, net: f32) -> Value {
     json!({"t": "end", "how": how, "win": win, "net": round(net, 2)})
 }
 
+/// The hand stops before there is a winner. `why` tells the player the reason.
+fn stop(why: &str) -> Value {
+    json!({"t": "end", "how": "stop", "why": why})
+}
+
 fn option((name, to): (&str, f32), freq: f32, ev: f32, next: Value) -> Value {
     json!({"act": name, "to": round(to, 2), "f": round(freq, 3), "ev": round(ev, 3), "next": next})
 }
 
 impl<'a> Builder<'a> {
-    pub fn new(table: &'a Preflop<'a>, deal: Deal) -> Self {
-        Builder { table, deal, solves: Vec::new(), flops: HashMap::new() }
+    pub fn new(table: &'a Preflop<'a>, deal: Deal, preflop_only: bool) -> Self {
+        Builder { table, deal, preflop_only, solves: Vec::new(), flops: HashMap::new() }
     }
 
     fn class(&self, seat: usize) -> usize {
@@ -129,14 +164,29 @@ impl<'a> Builder<'a> {
     /// `None` when the player would face a decision where the preflop model left out a call,
     /// or gets no decision at all.
     pub fn outlook(&self) -> Option<Outlook> {
-        let mut look = Outlook { flops: Vec::new(), main_line_sees_flop: false, gap: -1.0 };
+        let mut look =
+            Outlook { situation: Situation::FirstIn, flops: Vec::new(), main_line_sees_flop: false, gap: -1.0 };
         self.scout(0, true, &mut look)?;
         (look.gap >= 0.0).then_some(look)
     }
 
+    fn situation(&self, paid: &[f32]) -> Situation {
+        let hero = self.deal.hero;
+        let blinds = self.table.players - 2;
+        let bet = paid.iter().fold(0f32, |a, &b| a.max(b));
+        let entered = (0..hero).filter(|&p| paid[p] >= bet).count();
+        match (bet > 1.0, entered) {
+            (false, 0) => Situation::FirstIn,
+            (false, _) => Situation::Limped,
+            (true, 1) if hero == blinds + 1 => Situation::BigBlind,
+            (true, 1) => Situation::Raised,
+            (true, _) => Situation::RaisedAndCalled,
+        }
+    }
+
     fn scout(&self, id: usize, main: bool, look: &mut Outlook) -> Option<()> {
         match &self.table.nodes[id].kind {
-            Kind::Won { .. } => {}
+            Kind::Won { .. } | Kind::ThreeWay { .. } => {}
             Kind::Showdown { flop, .. } => {
                 if *flop {
                     look.main_line_sees_flop |= main;
@@ -153,7 +203,8 @@ impl<'a> Builder<'a> {
                     return None;
                 }
                 if look.gap < 0.0 {
-                    let mut ev: Vec<f32> = self.table.nodes[id].ev.iter().map(|a| a[h]).collect();
+                    look.situation = self.situation(&self.table.nodes[id].paid[..self.table.players]);
+                    let mut ev = self.table.ev(id, h);
                     ev.sort_by(|a, b| b.total_cmp(a));
                     look.gap = ev[0] - ev[1];
                 }
@@ -190,6 +241,10 @@ impl<'a> Builder<'a> {
         match &node.kind {
             Kind::Won { winner } if *winner == hero => Ok(end("fold", "hero", node.pot - node.paid[hero])),
             Kind::Won { .. } => Ok(end("fold", "villain", -node.paid[hero])),
+            Kind::ThreeWay { .. } => Ok(stop("three_way")),
+            Kind::Showdown { flop: true, .. } if self.preflop_only => Ok(stop("preflop_only")),
+            // Nothing to solve when no hand of the player's takes this line.
+            Kind::Showdown { flop: true, .. } if reach[hero].iter().all(|&w| w < 0.01) => Ok(stop("off_line")),
             Kind::Showdown { oop, ip, flop, .. } => {
                 let paid = node.paid[hero];
                 let behind = table.cap(*oop).min(table.cap(*ip)) - paid;
@@ -208,11 +263,12 @@ impl<'a> Builder<'a> {
                 }
                 let mut ranges = [Range::new(), Range::new()];
                 for (range, seat) in ranges.iter_mut().zip([*oop, *ip]) {
+                    let top = reach[seat].iter().fold(1e-9f32, |a, &b| a.max(b));
                     for a in 0..52u8 {
                         for b in a + 1..52 {
-                            let w = reach[seat][class_of(a, b)];
+                            let w = reach[seat][class_of(a, b)] / top;
                             if w >= 0.03 {
-                                range.set_weight_by_cards(a, b, w.min(1.0));
+                                range.set_weight_by_cards(a, b, w);
                             }
                         }
                     }
@@ -239,13 +295,14 @@ impl<'a> Builder<'a> {
                     let next = self.preflop(children[a], &after(a))?;
                     return Ok(json!({"t": "act", "seat": p, "act": name, "to": round(to, 2), "next": next}));
                 }
+                let ev = table.ev(id, h);
                 let mut options = Vec::new();
                 for (a, &child) in children.iter().enumerate() {
                     let next = match actions[a] {
                         Act::Fold => end("fold", "villain", -node.paid[p]),
                         _ => self.preflop(child, &after(a))?,
                     };
-                    options.push(option(preflop_action(actions[a]), mix[a], node.ev[a][h], next));
+                    options.push(option(preflop_action(actions[a]), mix[a], ev[a], next));
                 }
                 Ok(json!({"t": "hero", "street": 0, "pot": round(node.pot, 2), "options": options}))
             }

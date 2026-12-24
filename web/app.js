@@ -1,4 +1,4 @@
-import { Hand, replay, STREETS, MARKS, num, actionName } from './hand.js';
+import { Hand, replay, STREETS, MARKS, NEVER, num, actionName } from './hand.js';
 
 const app = document.getElementById('app');
 const SUITS = { c: '♣', d: '♦', h: '♥', s: '♠' };
@@ -138,9 +138,10 @@ async function play(id) {
       const byStreet = [0, 0, 0, 0];
       hand.decisions.forEach((d) => { byStreet[d.street] += d.loss; });
       const loss = byStreet.reduce((a, b) => a + b, 0);
-      remember({ id, choices, loss, byStreet, stack: problem.stack });
+      const never = hand.decisions.filter((d) => d.mark === 'never').length;
+      remember({ id, choices, loss, never, byStreet, stack: problem.stack });
       draw(hand);
-      setTimeout(() => mine === run && review(problem, choices, true), hand.decisions.length && !calm ? 900 : 0);
+      setTimeout(() => mine === run && review(problem, choices, true), hand.decisions.length && !calm ? (hand.node.how === 'stop' ? 1800 : 900) : 0);
     } else {
       draw(hand, (i) => {
         choices.push(i);
@@ -154,35 +155,40 @@ async function play(id) {
   setTimeout(advance, DEAL_MS);
 }
 
-function seat(hand, i) {
-  const { problem } = hand;
-  const over = hand.over;
-  const shown = over && hand.node.how === 'showdown' && hand.node.seat === i;
-  return h('li', `seat${hand.folded[i] ? ' out' : ''}${hand.bets[i] > 0 ? ' in' : ''}`,
-    h('span', 'pos', problem.seats[i]),
-    h('span', 'chips', num(hand.stacks[i])),
-    shown ? cards(problem.cards[i], 'tiny') : h('span', 'did', hand.labels[i] || (hand.bets[i] ? num(hand.bets[i]) : '')));
+/** One seat at the round table. The player is at the bottom and the others follow clockwise. */
+function seat(hand, i, active) {
+  const { problem, hero, node } = hand;
+  const n = problem.players;
+  const angle = Math.PI / 2 + ((i - hero + n) % n) * ((2 * Math.PI) / n);
+  const shown = hand.over && node.how === 'showdown' && node.seat === i;
+  const state = [i === hero && 'hero', hand.folded[i] && 'out', active && 'active'].filter(Boolean).join(' ');
+  const el = h('li', `seat ${state}`,
+    i !== hero && !hand.folded[i] && !shown && h('span', 'backs', h('i'), h('i')),
+    h('span', 'pos', i === hero ? `나 ${problem.seats[i]}` : problem.seats[i]),
+    shown ? cards(problem.cards[i], 'tiny') : h('span', 'chips', num(hand.stacks[i])),
+    h('span', 'did', hand.labels[i] || (hand.bets[i] ? num(hand.bets[i]) : '')),
+    i === n - 3 && h('span', 'dealer', 'D'));
+  el.style.left = `${50 + 41 * Math.cos(angle)}%`;
+  el.style.top = `${50 + 41 * Math.sin(angle)}%`;
+  return el;
 }
 
 function draw(hand, onChoose) {
-  const { problem, hero } = hand;
-  const n = problem.players;
-  const others = [...problem.seats.keys()].filter((i) => i !== hero); // in preflop order
-  const slots = [...hand.board.map((c) => card(c, 'big')), ...Array(5 - hand.board.length).fill(0).map(() => h('span', 'card big empty'))];
+  const { problem, hero, node } = hand;
+  const slots = [...hand.board.map((c) => card(c, 'mid')), ...Array(5 - hand.board.length).fill(0).map(() => h('span', 'card mid empty'))];
+  const turn = onChoose ? hero : node.t === 'act' ? node.seat : -1;
   const status = hand.over ? result(hand) : onChoose ? '내 차례입니다' : '';
   show(h('section', 'table',
-    h('div', 'bar', button('link', home, '나가기'), h('span', '', `${n}명, ${problem.stack}BB`)),
-    h('ul', `seats n${n - 1}`, ...others.map((i) => seat(hand, i))),
-    h('div', 'middle',
-      h('p', 'street', STREETS[hand.street]),
-      h('div', 'board', ...slots),
-      h('p', 'pot', '팟 ', h('strong', '', bb(hand.pot)))),
+    h('div', 'bar', button('link', home, '나가기'), h('span', '', `${problem.players}명, ${problem.stack}BB`)),
+    h('div', 'ring',
+      h('div', 'felt'),
+      h('div', 'middle',
+        h('p', 'street', STREETS[hand.street]),
+        h('div', 'board', ...slots),
+        h('p', 'pot', '팟 ', h('strong', '', bb(hand.pot)))),
+      h('ul', 'seats', ...problem.seats.map((_, i) => seat(hand, i, i === turn)))),
     h('div', 'me',
-      h('div', 'mine',
-        h('div', '', h('span', 'pos', problem.seats[hero]), h('span', 'chips', bb(hand.stacks[hero])),
-          h('span', 'did', hand.labels[hero] || (hand.bets[hero] ? num(hand.bets[hero]) : ''))),
-        cards(problem.cards[hero], 'big')),
-      h('p', 'status', status),
+      h('div', 'mine', cards(problem.cards[hero], 'big'), h('p', 'status', status)),
       h('div', 'choices', ...(onChoose ? optionButtons(hand, onChoose) : [])))));
 }
 
@@ -195,15 +201,22 @@ function optionButtons(hand, onChoose) {
 }
 
 function optionText(o, pot, hand) {
-  if (o.act === 'call') return ['콜', bb(Math.min(Math.max(...hand.bets) - hand.bets[hand.hero], hand.stacks[hand.hero]))];
+  if (o.act === 'call') return [hand.limping ? '림프' : '콜', bb(Math.min(Math.max(...hand.bets) - hand.bets[hand.hero], hand.stacks[hand.hero]))];
   if (o.act === 'bet') return [`벳 ${Math.round((o.to / pot) * 100)}%`, bb(o.to)];
   if (o.act === 'raise') return ['레이즈', bb(o.to)];
   if (o.act === 'allin') return ['올인', bb(o.to)];
   return [actionName(o.act), ''];
 }
 
+const STOPS = {
+  three_way: '세 명이 플랍에 가서 여기서 끝냅니다. 플랍 이후는 1대1만 연습할 수 있습니다.',
+  off_line: 'GTO가 거의 하지 않는 선택이라 플랍 이후 없이 여기서 끝냅니다.',
+  preflop_only: '프리플랍 연습 문제라 여기서 끝냅니다.',
+};
+
 function result(hand) {
-  const { how, win, net } = hand.node;
+  const { how, win, net, why } = hand.node;
+  if (how === 'stop') return STOPS[why];
   const by = how === 'fold' ? '' : '쇼다운에서 ';
   const text = win === 'hero' ? '이겼습니다' : win === 'split' ? '비겼습니다' : how === 'fold' ? '폴드했습니다' : '졌습니다';
   return `${by}${text} (${signed(net)})`;
@@ -214,14 +227,20 @@ function result(hand) {
 function review(problem, choices, fresh) {
   const hand = replay(problem, choices);
   const total = hand.decisions.reduce((a, d) => a + d.loss, 0);
-  const worst = hand.decisions.reduce((a, d) => (d.loss > (a?.loss ?? 0) ? d : a), null);
+  const mistakes = hand.decisions.filter((d) => d.mark === 'small' || d.mark === 'big');
+  const worst = mistakes.reduce((a, d) => (d.loss > (a?.loss ?? 0) ? d : a), null);
+  const never = hand.decisions.filter((d) => d.mark === 'never');
   const end = hand.node;
-  const verdict = !worst ? '모든 결정이 GTO와 맞거나 비슷했습니다.' : `가장 큰 실수는 ${STREETS[worst.street]}의 ${name(worst.options[worst.index], worst.pot)}입니다.`;
+  const verdict = worst
+    ? `가장 큰 실수는 ${STREETS[worst.street]}의 ${name(worst.options[worst.index], worst)}입니다.`
+    : never.length
+      ? `큰 손해는 없지만 ${STREETS[never[0].street]}에서 GTO가 하지 않는 선택을 했습니다.`
+      : '모든 결정이 GTO에 있는 선택이었습니다.';
   show(h('section', 'page review',
     h('div', 'bar', button('link', fresh ? home : records, fresh ? '처음으로' : '지난 판'), h('span', '', `${problem.players}명, ${problem.stack}BB`)),
     h('header', '',
       h('p', 'label', '잃은 EV'),
-      h('p', `total ${worst ? 'lost' : 'clean'}`, bb(total)),
+      h('p', `total ${worst ? 'lost' : never.length ? 'odd' : 'clean'}`, bb(total)),
       h('p', 'lead', verdict)),
     h('div', 'recap',
       h('div', '', h('span', 'pos', problem.seats[problem.hero]), cards(problem.cards[problem.hero])),
@@ -229,21 +248,22 @@ function review(problem, choices, fresh) {
       end.how === 'showdown' && h('div', '', h('span', 'pos', problem.seats[end.seat]), cards(problem.cards[end.seat])),
       h('p', '', result(hand))),
     h('ol', 'decisions', ...hand.decisions.map(decision)),
-    h('p', 'note', 'EV는 그 시점부터의 기대값이며 폴드가 0입니다. 프리플랍은 근사치라서 작은 차이는 실수로 세지 않습니다.'),
+    h('p', 'note', 'EV는 그 시점부터의 기대값이며 폴드가 0입니다. "GTO 0%"는 EV 차이가 작아도 GTO가 하지 않는 선택이라는 뜻입니다. 프리플랍은 근사치라서 작은 차이는 실수로 세지 않습니다.'),
     h('div', 'dock', button('primary', () => play(nextId()), '다음 판'))));
 }
 
-const name = (o, pot) => (o.act === 'bet' ? `벳 ${Math.round((o.to / pot) * 100)}%` : actionName(o.act, o.to));
+const name = (o, d) => (o.act === 'bet' ? `벳 ${Math.round((o.to / d.pot) * 100)}%` : actionName(o.act, o.to, d.limp));
+const percent = (f) => (f < NEVER ? '0%' : `${Math.round(f * 100)}%`);
 
 function decision(d) {
-  const best = Math.max(...d.options.map((o) => o.ev));
+  const best = Math.max(...d.options.filter((o) => o.f >= NEVER).map((o) => o.ev));
   const rows = d.options.map((o, i) => {
     const bar = h('span', 'fill');
     bar.style.width = `${Math.round(o.f * 100)}%`;
     return h('tr', i === d.index ? 'chosen' : '',
-      h('th', '', name(o, d.pot), i === d.index && h('em', '', '내 선택')),
-      h('td', 'freq', h('span', 'track', bar), h('span', 'pct', `${Math.round(o.f * 100)}%`)),
-      h('td', `ev${best - o.ev < 0.005 ? ' top' : ''}`, o.ev.toFixed(2)));
+      h('th', '', name(o, d), i === d.index && h('em', '', '내 선택')),
+      h('td', 'freq', h('span', 'track', bar), h('span', 'pct', percent(o.f))),
+      h('td', `ev${o.f >= NEVER && best - o.ev < 0.005 ? ' top' : ''}`, o.ev.toFixed(2)));
   });
   return h('li', '',
     h('div', 'dhead', h('h2', '', STREETS[d.street]), h('span', `mark ${d.mark}`, MARKS[d.mark]),
@@ -277,7 +297,7 @@ function records() {
         } catch (e) {
           showError(e);
         }
-      }, h('span', '', `${meta.players}명, ${meta.stack}BB`), h('span', x.loss ? 'lost' : 'clean', x.loss ? `-${bb(x.loss)}` : '실수 없음')));
+      }, h('span', '', `${meta.players}명, ${meta.stack}BB`), h('span', x.loss >= 0.05 ? 'lost' : x.never ? 'odd' : 'clean', x.loss >= 0.05 ? `-${bb(x.loss)}` : x.never ? 'GTO 0% 선택' : '실수 없음')));
     }))));
 }
 

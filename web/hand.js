@@ -33,11 +33,17 @@ export class Hand {
     this.stacks[seat] -= add;
   }
 
+  /** Calling before anyone has raised. */
+  get limping() {
+    return this.street === 0 && Math.max(...this.bets) <= 1;
+  }
+
   act(seat, act, to) {
+    const limp = this.limping;
     if (act === 'fold') this.folded[seat] = true;
     else if (act === 'call') this.put(seat, Math.max(...this.bets));
     else if (act !== 'check') this.put(seat, to);
-    this.labels[seat] = actionName(act, to);
+    this.labels[seat] = actionName(act, to, limp);
   }
 
   /** Runs one step that needs no choice. Returns false when the player must act or it is over. */
@@ -60,7 +66,7 @@ export class Hand {
 
   choose(index) {
     const node = this.node;
-    this.decisions.push({ ...grade(node, index), street: node.street, pot: node.pot, board: [...this.board], options: node.options, index });
+    this.decisions.push({ ...grade(node, index), street: node.street, pot: node.pot, board: [...this.board], options: node.options, index, limp: this.limping });
     const option = node.options[index];
     this.act(this.hero, option.act, option.to);
     this.node = option.next;
@@ -82,30 +88,36 @@ export function replay(problem, choices) {
   return hand;
 }
 
-/** Compares a choice with the best one. Preflop EVs are approximate, so small gaps don't count. */
+/** Below this the solver practically never does it, and the screen shows 0%. */
+export const NEVER = 0.01;
+
+/**
+ * Compares a choice with GTO. Only something the solver really does counts as GTO: an option it
+ * never takes is marked as such even when its EV is just as good. Preflop EVs are approximate, so
+ * the limits are wider there.
+ */
 export function grade(node, index) {
   const best = Math.max(...node.options.map((o) => o.ev));
   const chosen = node.options[index];
   const loss = Math.max(0, best - chosen.ev);
   const share = loss / node.pot;
-  const preflop = node.street === 0;
+  const [close, small] = node.street === 0 ? [0.05, 0.2] : [0.01, 0.05];
   let mark;
-  if (share < 0.01 || chosen.f >= 0.2) mark = 'best';
-  else if (preflop && share < 0.05) mark = 'close';
-  else if (share <= (preflop ? 0.2 : 0.05)) mark = 'small';
-  else mark = 'big';
-  return { loss: mark === 'best' || mark === 'close' ? 0 : loss, mark };
+  if (chosen.f >= 0.2) mark = 'best';
+  else if (share < close) mark = chosen.f >= NEVER ? 'mixed' : 'never';
+  else mark = share <= small ? 'small' : 'big';
+  return { loss: mark === 'best' || mark === 'mixed' ? 0 : loss, mark };
 }
 
-export const MARKS = { best: '최선', close: '비슷함', small: '작은 실수', big: '큰 실수' };
+export const MARKS = { best: 'GTO 선택', mixed: 'GTO가 가끔 하는 선택', never: 'GTO 0%', small: '작은 실수', big: '큰 실수' };
 
 export const num = (x) => String(Math.round(x * 10) / 10);
 
-export function actionName(act, to) {
+export function actionName(act, to, limp = false) {
   switch (act) {
     case 'fold': return '폴드';
     case 'check': return '체크';
-    case 'call': return '콜';
+    case 'call': return limp ? '림프' : '콜';
     case 'bet': return `벳 ${num(to)}`;
     case 'raise': return `레이즈 ${num(to)}`;
     default: return `올인 ${num(to)}`;
