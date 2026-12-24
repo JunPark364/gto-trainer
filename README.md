@@ -18,10 +18,13 @@ Rust가 필요합니다. 메모리는 16GB를 권합니다.
 
 ```sh
 cd generator
-RUSTFLAGS="-C target-cpu=native" cargo run --release -- ../web/data 10 100
+RUSTFLAGS="-C target-cpu=native" cargo run --release -- ../out 10 100
+cd .. && node merge.mjs web/data out   # 정리해서 앱에 넣기
 ```
 
 인자는 저장할 폴더, 문제 수, 첫 시드입니다. 같은 시드는 같은 판을 만듭니다. 정확도와 걸린 시간은 `web/data/report.json`에 남습니다.
+
+많이 만들 때는 GitHub의 Actions 탭에서 "Make problems"를 실행합니다. 여러 서버에서 나눠 풀고, 실행한 브랜치에 커밋한 뒤 검사합니다. 첫 시드는 이전에 쓰지 않은 번호로 넣습니다(지금까지 2000~2039, 10000~10299 사용).
 
 ## 계산 방식
 
@@ -31,6 +34,8 @@ RUSTFLAGS="-C target-cpu=native" cargo run --release -- ../web/data 10 100
 - **플랍:** [postflop-solver](https://github.com/b-inary/postflop-solver)로 풉니다. 플랍에서는 모든 베팅 크기를 쓰고, 그 뒤의 턴과 리버는 크기 하나로 줄여 내다봅니다.
 - **턴과 리버:** 실제로 나온 턴 카드에서 모든 베팅 크기로 다시 풉니다.
 - **상대의 액션:** 문제를 만들 때 GTO 빈도에 따라 미리 뽑아 둡니다.
+
+- **정리:** GTO가 거의 가지 않는 갈래에서는 계산이 덜 되어 빈도와 EV가 어긋날 수 있습니다. `merge.mjs`가 문제를 모을 때 EV 손해가 큰 선택의 빈도를 0으로 고칩니다.
 
 ## 채점
 

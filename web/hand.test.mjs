@@ -51,10 +51,11 @@ for (const problem of problems) {
       assert.ok(Math.abs(pot - hand.pot) < 0.02, `pot ${pot} against ${hand.pot}`);
       const sum = options.reduce((a, o) => a + o.f, 0);
       assert.ok(Math.abs(sum - 1) < 0.01, `frequencies add up to ${sum}`);
-      // Whatever the solver does often is close to its best EV.
+      // Whatever GTO does is close to the best EV.
       const best = Math.max(...options.map((o) => o.ev));
       for (const o of options) {
-        if (hand.street > 0 && o.f > 0.5) assert.ok(best - o.ev < 0.05 * pot, `${o.act} ${o.f} ${o.ev} against ${best}`);
+        const limit = (hand.street === 0 ? 0.05 : 0.02) * pot;
+        if (o.f >= 0.01) assert.ok(best - o.ev <= limit + 1e-9, `${o.act} ${o.f} ${o.ev} against ${best}`);
       }
     });
   });
