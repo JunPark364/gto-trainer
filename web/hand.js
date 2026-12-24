@@ -66,7 +66,22 @@ export class Hand {
 
   choose(index) {
     const node = this.node;
-    this.decisions.push({ ...grade(node, index), street: node.street, pot: node.pot, board: [...this.board], options: node.options, index, limp: this.limping });
+    const myBet = this.bets[this.hero];
+    const call = node.options.find((o) => o.act === 'call');
+    this.decisions.push({
+      ...grade(node, index),
+      street: node.street,
+      pot: node.pot,
+      eq: node.eq,
+      hole: this.problem.cards[this.hero],
+      board: [...this.board],
+      options: node.options,
+      index,
+      limp: this.limping,
+      myBet,
+      toCall: Math.min(Math.max(...this.bets) - myBet, this.stacks[this.hero]),
+      closes: call?.next.how === 'showdown', // nothing is left to bet after a call
+    });
     const option = node.options[index];
     this.act(this.hero, option.act, option.to);
     this.node = option.next;
@@ -110,6 +125,9 @@ export function grade(node, index) {
 }
 
 export const MARKS = { best: 'GTO 선택', mixed: 'GTO가 가끔 하는 선택', never: 'GTO 0%', small: '작은 실수', big: '큰 실수' };
+
+/** An option as the review shows it. `d` is a decision. */
+export const optionName = (o, d) => (o.act === 'bet' ? `벳 ${Math.round((o.to / d.pot) * 100)}%` : actionName(o.act, o.to, d.limp));
 
 export const num = (x) => String(Math.round(x * 10) / 10);
 

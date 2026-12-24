@@ -1,4 +1,7 @@
-import { Hand, replay, STREETS, MARKS, NEVER, num, actionName } from './hand.js';
+import { Hand, replay, STREETS, MARKS, NEVER, num, actionName, optionName } from './hand.js';
+import { explain } from './why.js';
+import { Store } from './store.js';
+import { cleanName, isRight, allRight, summary } from './player.js';
 
 const app = document.getElementById('app');
 const SUITS = { c: '♣', d: '♦', h: '♥', s: '♠' };
@@ -28,24 +31,12 @@ async function loadProblem(id) {
   return cache.get(id);
 }
 
-// Past hands, newest first: { id, choices, loss, byStreet }.
-const KEY = 'gto-trainer-history';
-let history = [];
-try {
-  history = JSON.parse(localStorage.getItem(KEY)) ?? [];
-} catch { /* storage is off: keep the history for this visit only */ }
-
-function remember(entry) {
-  history = [entry, ...history].slice(0, 500);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(history));
-  } catch { /* as above */ }
-}
+const store = new Store(!bundled);
 
 /** A problem not played yet, or the one played longest ago. */
 function nextId() {
   const last = new Map();
-  history.forEach((h, i) => { if (!last.has(h.id)) last.set(h.id, i); });
+  store.hands.forEach((h, i) => { if (!last.has(h.id)) last.set(h.id, i); });
   const fresh = index.filter((p) => !last.has(p.id));
   if (fresh.length) return fresh[Math.floor(Math.random() * fresh.length)].id;
   return index.map((p) => p.id).sort((a, b) => last.get(b) - last.get(a))[0];
@@ -76,6 +67,7 @@ function card(name, size = '') {
 
 const cards = (names, size) => h('span', 'cards', ...names.map((c) => card(c, size)));
 const bb = (x) => `${num(x)}BB`;
+const share = (right, all) => (all ? `${Math.round((right / all) * 100)}%` : '없음');
 const signed = (x) => (x > 0 ? `+${num(x)}` : num(x)) + 'BB';
 
 function show(...kids) {
@@ -88,28 +80,85 @@ const showError = (e) => {
   show(h('section', 'page', h('p', '', '문제를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.'), button('primary', home, '다시 시도')));
 };
 
+// --- login ------------------------------------------------------------------------------------
+
+/** Asks for an id. There is no password: an id only keeps players' records apart. */
+function login() {
+  run += 1;
+  const input = h('input');
+  Object.assign(input, { id: 'player', name: 'player', maxLength: 20, autocomplete: 'username', autocapitalize: 'none', spellcheck: false });
+  const label = h('label', 'label', '아이디');
+  label.htmlFor = 'player';
+  const message = h('p', 'message');
+  message.setAttribute('role', 'status');
+  const actions = h('div', 'stack');
+  const form = h('form', 'stack', label, input, message, actions);
+
+  const enter = async (name, isNew) => {
+    try {
+      await store.login(name, isNew);
+      home();
+    } catch (e) {
+      failed(e);
+    }
+  };
+  const failed = (e) => {
+    console.error(e);
+    ask('서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+  };
+  const ask = (text = '') => {
+    const start = h('button', 'primary', '들어가기');
+    message.textContent = text;
+    actions.replaceChildren(start);
+  };
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = cleanName(input.value);
+    if (!name) return ask('아이디는 글자, 숫자, _, - 로 2자에서 20자까지 쓸 수 있습니다.');
+    actions.querySelector('button').disabled = true;
+    try {
+      if (await store.exists(name)) return await enter(name, false);
+    } catch (e) {
+      return failed(e);
+    }
+    // A typing mistake must not quietly start a second record.
+    message.textContent = `"${name}": 처음 쓰는 아이디입니다. 새로 만들까요?`;
+    actions.replaceChildren(
+      button('primary', () => enter(name, true), '새로 만들기'),
+      button('plain', () => { ask(); input.focus(); }, '다시 입력'));
+  });
+  input.addEventListener('input', () => ask());
+  ask();
+  show(h('section', 'page home',
+    h('header', '',
+      h('h1', '', '홀덤 GTO 트레이너'),
+      h('p', 'lead', '아이디를 넣으면 푼 문제와 정답률이 저장됩니다. 비밀번호는 없습니다.')),
+    form,
+    h('p', 'note', '이 기기는 아이디를 기억합니다. 다른 기기에서 같은 아이디를 넣으면 기록이 이어집니다. 아이디를 아는 사람은 누구나 그 기록을 볼 수 있습니다.')));
+}
+
 // --- home -------------------------------------------------------------------------------------
 
 async function home() {
+  if (store.online && !store.name) return login();
   run += 1;
   try {
     if (!index.length) await loadIndex();
   } catch (e) {
     return showError(e);
   }
-  const played = history.length;
-  const total = history.reduce((a, x) => a + x.loss, 0);
+  const all = summary(store.hands);
   show(h('section', 'page home',
     h('header', '',
       h('h1', '', '홀덤 GTO 트레이너'),
       h('p', 'lead', '프리플랍부터 리버까지 직접 판단하고, 판이 끝나면 결정마다 GTO와 비교합니다.')),
     h('dl', 'facts',
-      h('div', '', h('dt', '', '플레이한 판'), h('dd', '', String(played))),
-      h('div', '', h('dt', '', '판당 잃은 EV'), h('dd', '', played ? bb(total / played) : '없음'))),
+      h('div', '', h('dt', '', '플레이한 판'), h('dd', '', String(all.hands))),
+      h('div', '', h('dt', '', '정답률'), h('dd', '', share(all.right, all.decisions)))),
     h('div', 'stack',
       button('primary', () => play(nextId()), '새 판 시작'),
-      played > 0 && button('plain', records, '지난 판 보기')),
-    h('p', 'note', `지금은 문제 ${index.length}개가 들어 있습니다. 토너먼트 방식(빅블라인드 앤티 1BB)이고, 모두 같은 스택으로 시작합니다.`)));
+      button('plain', () => records(), store.name ? `${store.name}님의 기록` : '내 기록')),
+    h('p', 'note', `문제 ${index.length}개가 들어 있습니다. 토너먼트 방식(빅블라인드 앤티 1BB)이고, 모두 같은 스택으로 시작합니다.`)));
 }
 
 // --- play -------------------------------------------------------------------------------------
@@ -138,8 +187,7 @@ async function play(id) {
       const byStreet = [0, 0, 0, 0];
       hand.decisions.forEach((d) => { byStreet[d.street] += d.loss; });
       const loss = byStreet.reduce((a, b) => a + b, 0);
-      const never = hand.decisions.filter((d) => d.mark === 'never').length;
-      remember({ id, choices, loss, never, byStreet, stack: problem.stack });
+      store.add({ id, choices, loss, byStreet, marks: hand.decisions.map((d) => [d.street, d.mark]) });
       draw(hand);
       setTimeout(() => mine === run && review(problem, choices, true), hand.decisions.length && !calm ? (hand.node.how === 'stop' ? 1800 : 900) : 0);
     } else {
@@ -232,12 +280,12 @@ function review(problem, choices, fresh) {
   const never = hand.decisions.filter((d) => d.mark === 'never');
   const end = hand.node;
   const verdict = worst
-    ? `가장 큰 실수는 ${STREETS[worst.street]}의 ${name(worst.options[worst.index], worst)}입니다.`
+    ? `가장 큰 실수는 ${STREETS[worst.street]}의 ${optionName(worst.options[worst.index], worst)}입니다.`
     : never.length
       ? `큰 손해는 없지만 ${STREETS[never[0].street]}에서 GTO가 하지 않는 선택을 했습니다.`
       : '모든 결정이 GTO에 있는 선택이었습니다.';
   show(h('section', 'page review',
-    h('div', 'bar', button('link', fresh ? home : records, fresh ? '처음으로' : '지난 판'), h('span', '', `${problem.players}명, ${problem.stack}BB`)),
+    h('div', 'bar', button('link', fresh ? home : () => records(), fresh ? '처음으로' : '기록'), h('span', '', `${problem.players}명, ${problem.stack}BB`)),
     h('header', '',
       h('p', 'label', '잃은 EV'),
       h('p', `total ${worst ? 'lost' : never.length ? 'odd' : 'clean'}`, bb(total)),
@@ -249,10 +297,9 @@ function review(problem, choices, fresh) {
       h('p', '', result(hand))),
     h('ol', 'decisions', ...hand.decisions.map(decision)),
     h('p', 'note', 'EV는 그 시점부터의 기대값이며 폴드가 0입니다. "GTO 0%"는 EV 차이가 작아도 GTO가 하지 않는 선택이라는 뜻입니다. 프리플랍은 근사치라서 작은 차이는 실수로 세지 않습니다.'),
-    h('div', 'dock', button('primary', () => play(nextId()), '다음 판'))));
+    h('div', 'dock', fresh ? button('primary', () => play(nextId()), '다음 판') : button('primary', () => play(problem.id), '이 판 다시 풀기'))));
 }
 
-const name = (o, d) => (o.act === 'bet' ? `벳 ${Math.round((o.to / d.pot) * 100)}%` : actionName(o.act, o.to, d.limp));
 const percent = (f) => (f < NEVER ? '0%' : `${Math.round(f * 100)}%`);
 
 function decision(d) {
@@ -261,7 +308,7 @@ function decision(d) {
     const bar = h('span', 'fill');
     bar.style.width = `${Math.round(o.f * 100)}%`;
     return h('tr', i === d.index ? 'chosen' : '',
-      h('th', '', name(o, d), i === d.index && h('em', '', '내 선택')),
+      h('th', '', optionName(o, d), i === d.index && h('em', '', '내 선택')),
       h('td', 'freq', h('span', 'track', bar), h('span', 'pct', percent(o.f))),
       h('td', `ev${o.f >= NEVER && best - o.ev < 0.005 ? ' top' : ''}`, o.ev.toFixed(2)));
   });
@@ -269,36 +316,69 @@ function decision(d) {
     h('div', 'dhead', h('h2', '', STREETS[d.street]), h('span', `mark ${d.mark}`, MARKS[d.mark]),
       h('span', 'loss', d.loss ? `-${d.loss.toFixed(2)}BB` : '')),
     h('div', 'dsub', d.board.length > 0 && cards(d.board, 'tiny'), h('span', '', `팟 ${bb(d.pot)}`)),
-    h('table', '', h('thead', '', h('tr', '', h('th', '', '선택지'), h('th', '', 'GTO 빈도'), h('th', '', 'EV(BB)'))), h('tbody', '', ...rows)));
+    h('table', '', h('thead', '', h('tr', '', h('th', '', '선택지'), h('th', '', 'GTO 빈도'), h('th', '', 'EV(BB)'))), h('tbody', '', ...rows)),
+    h('div', 'why', h('h3', '', '왜 그럴까요?'), ...explain(d).map((line) => h('p', '', line))));
 }
 
-// --- past hands -------------------------------------------------------------------------------
+// --- the player's own page ---------------------------------------------------------------------
 
-function records() {
+const PAGE = 30;
+const day = new Intl.DateTimeFormat('ko', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function records(onlyWrong = false, count = PAGE) {
   run += 1;
-  const sums = [0, 0, 0, 0];
-  history.forEach((x) => x.byStreet.forEach((v, i) => { sums[i] += v; }));
-  const top = Math.max(...sums, 0.01);
+  const mine = run;
+  const all = summary(store.hands);
+  const hands = onlyWrong ? store.hands.filter((x) => !allRight(x)) : store.hands;
+  const tab = (text, wrong) => {
+    const el = button(`tab${wrong === onlyWrong ? ' on' : ''}`, () => records(wrong), text);
+    el.setAttribute('aria-pressed', String(wrong === onlyWrong));
+    return el;
+  };
   show(h('section', 'page',
-    h('div', 'bar', button('link', home, '처음으로'), h('span', '', `${history.length}판`)),
-    h('h1', '', '지난 판'),
-    h('div', 'streets', ...sums.map((v, i) => {
+    h('div', 'bar', button('link', home, '처음으로'),
+      store.online && button('link end', () => { store.logout(); home(); }, '다른 아이디로')),
+    h('h1', '', store.name ? `${store.name}님의 기록` : '내 기록'),
+    h('dl', 'facts three',
+      h('div', '', h('dt', '', '푼 판'), h('dd', '', String(all.hands))),
+      h('div', '', h('dt', '', '정답률'), h('dd', '', share(all.right, all.decisions))),
+      h('div', '', h('dt', '', '판당 손해'), h('dd', '', all.hands ? bb(all.loss / all.hands) : '없음'))),
+    h('div', 'streets', ...all.streets.map((s, i) => {
       const bar = h('span', 'fill');
-      bar.style.width = `${(v / top) * 100}%`;
-      return h('div', '', h('span', '', STREETS[i]), h('span', 'track', bar), h('span', 'pct', bb(v)));
+      bar.style.width = share(s.right, s.decisions || 1);
+      return h('div', '', h('span', '', STREETS[i]), h('span', 'track', bar),
+        h('span', 'pct', share(s.right, s.decisions)), h('small', '', `${s.decisions}번 중 ${s.right}번`));
     })),
-    h('p', 'note', '단계별로 잃은 EV의 합계입니다.'),
-    h('ul', 'past', ...history.map((x) => {
-      const meta = index.find((p) => p.id === x.id);
-      if (!meta) return null;
-      return h('li', '', button('row', async () => {
-        try {
-          review(await loadProblem(x.id), x.choices, false);
-        } catch (e) {
-          showError(e);
-        }
-      }, h('span', '', `${meta.players}명, ${meta.stack}BB`), h('span', x.loss >= 0.05 ? 'lost' : x.never ? 'odd' : 'clean', x.loss >= 0.05 ? `-${bb(x.loss)}` : x.never ? 'GTO 0% 선택' : '실수 없음')));
-    }))));
+    h('p', 'note', '정답은 "GTO 선택"과 "GTO가 가끔 하는 선택"입니다. 결정마다 한 번씩 셉니다.'),
+    h('div', 'tabs', tab('전체', false), tab('틀린 판만', true)),
+    hands.length ? h('ul', 'past', ...hands.slice(0, count).map(row)) : h('p', 'note', onlyWrong ? '틀린 판이 없습니다.' : '아직 푼 판이 없습니다.'),
+    hands.length > count && button('plain', () => {
+      const at = scrollY;
+      records(onlyWrong, count + PAGE);
+      scrollTo(0, at);
+    }, '더 보기')));
+  // Hands played on another device appear once the server has answered.
+  const before = store.hands.length;
+  if (count === PAGE) store.sync().then(() => mine === run && store.hands.length !== before && records(onlyWrong)).catch(() => {});
 }
 
+function row(x) {
+  const meta = index.find((p) => p.id === x.id);
+  const right = x.marks.filter(([, mark]) => isRight(mark)).length;
+  const el = button('row', async () => {
+    const mine = ++run;
+    try {
+      const problem = await loadProblem(x.id);
+      if (mine === run) review(problem, x.choices, false);
+    } catch (e) {
+      if (mine === run) showError(e);
+    }
+  },
+  h('span', '', h('b', '', meta ? `${meta.players}명, ${meta.stack}BB` : '지금은 없는 문제'), h('small', '', day.format(x.at))),
+  h('span', allRight(x) ? 'clean' : 'lost', allRight(x) ? '모두 정답' : `${x.marks.length}번 중 ${right}번 정답`));
+  el.disabled = !meta;
+  return h('li', '', el);
+}
+
+store.sync().catch(() => {});
 home();

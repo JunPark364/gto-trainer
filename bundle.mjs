@@ -11,8 +11,7 @@ const index = JSON.parse(read(`${data}/index.json`));
 const problems = Object.fromEntries(index.map(({ id }) => [id, JSON.parse(read(`${data}/${id}.json`))]));
 const script = [
   `window.GTO_PROBLEMS = ${JSON.stringify({ index, problems })};`,
-  read('web/hand.js').replaceAll(/^export /gm, ''),
-  read('web/app.js').replace(/^import .*\n/, ''),
+  ...['hand', 'why', 'player', 'store', 'app'].map((name) => read(`web/${name}.js`).replaceAll(/^(import .*\n|export )/gm, '')),
 ].join('\n').replaceAll('</', '<\\/');
 const html = read('web/index.html')
   .replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${read('web/style.css')}</style>`)
