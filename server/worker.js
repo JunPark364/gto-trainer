@@ -1,8 +1,11 @@
-// Serves the app and keeps every player's hands. There is no password: whoever knows an id can
+// Serves the app, keeps every player's hands and runs the home games. There is no password: whoever knows an id can
 // open its records, so nothing private belongs here.
 
 import { DurableObject } from 'cloudflare:workers';
 import { cleanHand, cleanName } from '../web/player.js';
+import { cleanSeatName, cleanSettings } from '../web/rules.js';
+
+export { GameRoom } from './room-object.js';
 
 const MAX_HANDS = 20000;
 const MAX_BODY = 200_000;
@@ -43,7 +46,36 @@ export class Player extends DurableObject {
 const json = (value, status = 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
 const fail = (status, error) => json({ error }, status);
 
+/** Home games: POST makes a room, and a WebSocket to /api/rooms/1234 plays in it. */
+async function rooms(request, env, code) {
+  const room = (number) => env.ROOMS.get(env.ROOMS.idFromName(number));
+  if (code) {
+    if (request.headers.get('upgrade') !== 'websocket') return fail(426, 'websocket only');
+    // Other sites must not connect with a visitor's browser.
+    const origin = request.headers.get('origin');
+    if (origin && new URL(origin).host !== new URL(request.url).host) return fail(403, 'other site');
+    return room(code).fetch(request);
+  }
+  if (request.method !== 'POST') return fail(405, 'not allowed');
+  let body;
+  try {
+    body = JSON.parse((await request.text()).slice(0, 1000));
+  } catch {
+    return fail(400, 'bad request');
+  }
+  const settings = cleanSettings(body?.settings);
+  const name = cleanSeatName(body?.name);
+  if (!settings || !name || !/^[\w-]{16,64}$/.test(body.token)) return fail(400, 'bad request');
+  for (let i = 0; i < 8; i += 1) {
+    const number = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+    if (await room(number).create(settings, body.token, name)) return json({ code: number });
+  }
+  return fail(503, 'no free room');
+}
+
 async function api(request, env, url) {
+  const game = url.pathname.match(/^\/api\/rooms(?:\/(\d{4}))?$/);
+  if (game) return rooms(request, env, game[1]);
   const match = url.pathname.match(/^\/api\/players\/([^/]+)(\/hands)?$/);
   if (!match) return fail(404, 'not found');
   let name;

@@ -1,1 +1,1 @@
-{ "type": "module", "private": true, "scripts": { "test": "node --test web/hand.test.mjs web/player.test.mjs web/free.test.mjs" } }
+{ "type": "module", "private": true, "scripts": { "test": "node --test web/hand.test.mjs web/player.test.mjs web/free.test.mjs server/room.test.mjs" } }

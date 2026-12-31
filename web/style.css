@@ -94,7 +94,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .seat { position: absolute; width: 66px; min-height: 46px; padding: 3px 2px; transform: translate(-50%, -50%); border-radius: 12px; background: var(--raised); box-shadow: 0 0 0 2px var(--ground); display: grid; justify-items: center; align-content: center; line-height: 1.25; }
 .seat.active { box-shadow: 0 0 0 2px var(--gold); }
 .seat.out { background: var(--felt); color: var(--soft); }
-.seat.out > :not(.dealer) { opacity: 0.55; }
+.seat.out > :not(.dealer, .said, .cards) { opacity: 0.55; }
 .seat.hero { background: var(--gold); color: #2a2107; }
 .seat.hero .pos { color: inherit; font-weight: 700; }
 .pos { font-size: 0.8rem; color: var(--soft); white-space: nowrap; }
@@ -171,4 +171,95 @@ small { color: var(--soft); font-size: 0.8rem; }
   .card.big { width: 44px; height: 60px; }
   .ring { min-height: 300px; }
   .mine { margin: 6px 0 8px; }
+}
+
+/* The home game. */
+hr { width: 100%; border: 0; border-top: 1px solid var(--line); }
+.strong { font-weight: 700; }
+.soft { color: var(--soft); }
+.tall { min-height: 100svh; display: flex; flex-direction: column; }
+.tall > .foot { margin-top: auto; }
+.page.tall .tab { padding: 0 15px; }
+.field { position: relative; }
+.name { min-height: 64px; padding-right: 70px; font-size: 1.5rem; font-weight: 700; }
+.count { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); color: var(--soft); }
+.count.lost, .message.lost { color: var(--bad); }
+.rules { padding: 14px 16px 14px 32px; border-radius: 14px; background: var(--felt); font-size: 0.88rem; list-style: disc; display: grid; gap: 4px; }
+.panel { padding: 18px; border-radius: 18px; background: var(--felt); }
+.center, .middle-text { text-align: center; }
+.code { margin-bottom: 14px; padding-left: 0.12em; font-size: 3.25rem; font-weight: 800; line-height: 1.15; letter-spacing: 0.12em; }
+.panel h1.label { font-weight: 400; letter-spacing: 0; }
+.facts4 { display: flex; justify-content: space-between; }
+.facts4 dd { font-size: 1rem; font-weight: 600; }
+.lobby .slot { display: grid; gap: 20px; }
+.lobby .slot.people { gap: 10px; }
+.people li { display: flex; align-items: center; gap: 12px; min-height: 46px; border-top: 1px solid var(--line); }
+.people li:last-child { border-bottom: 1px solid var(--line); }
+.people li > span { margin-left: auto; color: var(--soft); font-size: 0.88rem; }
+.people li > .odd { color: var(--gold); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
+.off { color: var(--soft); }
+.off .dot { background: none; box-shadow: inset 0 0 0 2px var(--soft); }
+.ranks li { display: flex; align-items: center; gap: 14px; min-height: 62px; border-top: 1px solid var(--line); font-size: 1.1rem; }
+.ranks li:last-child { border-bottom: 1px solid var(--line); }
+.ranks .grow { flex: 1; display: grid; line-height: 1.35; }
+.ranks .place { min-width: 2.6em; }
+.winner { font-size: 2.5rem; font-weight: 800; line-height: 1.25; }
+.slot.all { display: grid; gap: 22px; }
+
+.live { height: 100svh; min-height: 560px; grid-template-rows: auto 1fr auto auto; position: relative; }
+.live .bar { min-height: 40px; }
+.strip { display: flex; align-items: center; gap: 18px; min-height: 46px; }
+.strip .big { display: grid; line-height: 1.2; }
+.strip .big span { font-size: 0.75rem; color: var(--soft); }
+.strip .big b { font-size: 1.2rem; color: var(--gold); white-space: nowrap; }
+.strip .next { font-size: 0.75rem; line-height: 1.35; color: var(--soft); white-space: nowrap; }
+.units { margin-left: auto; display: flex; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); }
+.units button { min-width: 46px; min-height: 44px; border-radius: 99px; color: var(--soft); font-size: 0.88rem; font-weight: 700; }
+.units .on { background: var(--raised); color: var(--ink); }
+.live > .slot.middle { position: static; display: grid; place-items: stretch; place-content: stretch; min-height: 0; }
+/* Keeps the table still while the buttons come and go. */
+.live .slot.foot { min-height: 262px; }
+.live .ring { min-height: 0; max-height: 560px; }
+.live .slot.chat { position: relative; height: 0; z-index: 4; }
+.talk { position: absolute; left: 0; bottom: 2px; min-width: 76px; min-height: 44px; border-radius: 99px; background: var(--raised); font-weight: 600; }
+.talk:disabled { color: var(--soft); opacity: 1; }
+.sheet { position: absolute; inset: auto 0 -4px; padding: 8px; border-radius: 16px; background: var(--felt); box-shadow: 0 0 0 1px var(--line); display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sheet button { min-height: 48px; border-radius: 12px; background: var(--raised); font-weight: 600; font-size: 0.95rem; }
+.sheet .close { background: none; color: var(--soft); }
+.live .mine { min-height: 72px; margin: 8px 0; }
+.live .choices { min-height: 0; }
+.live .choice { min-height: 52px; }
+.choice.full { grid-column: 1 / -1; }
+.choice.light { background: var(--ink); color: var(--ground); }
+.choice.light:disabled { background: var(--felt); color: var(--soft); opacity: 1; }
+.choices .wait { grid-column: span 3; align-self: center; }
+.say { flex: 1; min-width: 0; }
+.say .strong { font-size: 1.08rem; }
+.timer { display: flex; justify-content: space-between; margin-bottom: 6px; }
+.timer + .track { background: var(--raised); }
+.timer + .track .fill { background: var(--gold); }
+.dim { opacity: 0.5; }
+.pick { padding: 0; line-height: 0; border-radius: 9px; opacity: 0.6; }
+.pick.on { opacity: 1; box-shadow: 0 0 0 3px var(--gold); }
+.card.back { background: #b6483f; box-shadow: inset 0 0 0 1.5px #fbfaf4; }
+.seat.named { width: 82px; min-height: 50px; }
+.who { font-size: 0.75rem; white-space: nowrap; }
+.who b { font-size: 0.88rem; font-weight: 600; }
+.seat.named .chips { font-size: 0.95rem; }
+.seat.named.hero.out { background: var(--gold); color: #2a2107; }
+.seat .cards { margin: 1px 0; }
+.said { position: absolute; bottom: calc(100% + 14px); z-index: 3; padding: 5px 12px; border-radius: 14px; background: var(--ink); color: var(--ground); font-weight: 700; font-size: 0.95rem; white-space: nowrap; }
+.said.left { left: 0; }
+.said.right { right: 0; }
+.seat:has(.said) { z-index: 3; }
+
+@media (max-height: 740px) {
+  .live .choice { min-height: 46px; line-height: 1.15; }
+  .live .choices { gap: 6px; }
+  .live .slot.foot { min-height: 222px; }
+  /* Small, so that it leaves room for the seat beside it at a full table. */
+  .talk { min-width: 46px; bottom: 0; font-size: 0.8rem; }
+  .live .mine { min-height: 60px; margin: 6px 0; }
+  .live .card.big { width: 44px; height: 60px; }
 }

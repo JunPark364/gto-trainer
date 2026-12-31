@@ -9,12 +9,18 @@ export const BB = 10;
 const POSITIONS = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 
 export class Table {
-  /** `seats` is a list of { stack, style }. Seat 0 is the player's. */
-  constructor(seats, button, random = Math.random, blind = BB) {
+  /** `seats` is a list of { stack, style }. In free play seat 0 is the player's. */
+  constructor(seats, button, random = Math.random, blind = BB, ante = blind) {
     this.seats = seats.map((s) => ({ ...s }));
     this.button = button;
     this.random = random;
     this.blind = blind;
+    this.ante = ante;
+  }
+
+  /** A table as it was kept with JSON.stringify. */
+  static from(data) {
+    return Object.assign(Object.create(Table.prototype), data);
   }
 
   get size() {
@@ -55,7 +61,7 @@ export class Table {
     this.pay(sb, this.blind / 2);
     this.pay(bb, this.blind);
     // The big blind pays the ante for everyone.
-    const ante = Math.min(this.blind, this.seats[bb].stack);
+    const ante = Math.min(this.ante, this.seats[bb].stack);
     this.seats[bb].stack -= ante;
     this.dead = ante;
     this.high = this.blind;
@@ -149,6 +155,17 @@ export class Table {
     s.label = kind;
     s.history.push({ street: this.street, kind, raises: this.raises, part: act === 'raise' ? s.bet / potBefore : 0 });
     this.turn = this.settled() ? -1 : this.next(i);
+  }
+
+  /** Folds a seat that gets up, also out of turn. Someone who is all in stays in the hand. */
+  quit(i) {
+    const s = this.seats[i];
+    if (this.result || s.folded || s.stack === 0) return;
+    s.folded = true;
+    s.label = 'fold';
+    if (this.turn < 0) return;
+    if (this.settled()) this.turn = -1;
+    else if (this.turn === i) this.turn = this.next(i);
   }
 
   /** Deals the next street, or ends the hand. Call it when `turn` is -1. */

@@ -23,7 +23,7 @@ function pack(name) {
 const script = [
   `window.GTO_PROBLEMS = ${JSON.stringify({ index, problems })};`,
   'const modules = {};',
-  ...['hand', 'why', 'player', 'store', 'ui', 'deck', 'table', 'bots', 'tournament', 'free', 'app'].map(pack),
+  ...['hand', 'why', 'player', 'store', 'ui', 'deck', 'table', 'bots', 'tournament', 'free', 'rules', 'home', 'app'].map(pack),
 ].join('\n').replaceAll('</', '<\\/');
 const html = read('web/index.html')
   .replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${read('web/style.css')}</style>`)
