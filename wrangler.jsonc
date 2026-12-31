@@ -4,6 +4,6 @@
   "main": "server/worker.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "web", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "durable_objects": { "bindings": [{ "name": "PLAYERS", "class_name": "Player" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player"] }]
+  "durable_objects": { "bindings": [{ "name": "PLAYERS", "class_name": "Player" }, { "name": "ROOMS", "class_name": "GameRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Player"] }, { "tag": "v2", "new_sqlite_classes": ["GameRoom"] }]
 }

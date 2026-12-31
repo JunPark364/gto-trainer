@@ -3,6 +3,7 @@ import { explain } from './why.js';
 import { Store } from './store.js';
 import { bb, button, calm, cards, h, show, signed, tableView } from './ui.js';
 import { freePlay } from './free.js';
+import { enterRoom, homeGame, invited } from './home.js';
 import { cleanName, isRight, allRight, summary } from './player.js';
 
 const STEP_MS = calm ? 0 : 420;
@@ -120,13 +121,14 @@ async function home() {
   show(h('section', 'page home',
     h('header', '',
       h('h1', '', '홀덤 GTO 트레이너'),
-      h('p', 'lead', 'GTO 연습은 판이 끝나면 결정마다 GTO와 비교합니다. 자유 플레이는 채점 없이 성향이 다른 상대들과 칩니다.')),
+      h('p', 'lead', 'GTO 연습은 판이 끝나면 결정마다 GTO와 비교합니다. 자유 플레이는 채점 없이 컴퓨터와, 홈게임은 지인들과 칩니다.')),
     h('dl', 'facts',
       h('div', '', h('dt', '', '플레이한 판'), h('dd', '', String(all.hands))),
       h('div', '', h('dt', '', '정답률'), h('dd', '', share(all.right, all.decisions)))),
     h('div', 'stack',
       button('primary', () => play(nextId()), 'GTO 연습'),
       button('primary second', () => { run += 1; freePlay(home, store.name); }, '자유 플레이'),
+      store.online && button('primary second', () => { run += 1; homeGame(home); }, '홈게임'),
       button('plain', () => records(), store.name ? `${store.name}님의 기록` : '내 기록')),
     h('p', 'note', `GTO 연습 문제는 ${index.length}개입니다. 토너먼트 방식(빅블라인드 앤티 1BB)이고, 모두 같은 스택으로 시작합니다.`)));
 }
@@ -338,4 +340,6 @@ function row(x) {
 }
 
 store.sync().catch(() => {});
-home();
+// An invitation goes straight to the room, without an id.
+if (store.online && invited()) enterRoom(home, invited());
+else home();
