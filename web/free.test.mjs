@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardName, HANDS, place, worth } from './deck.js';
-import { BB, Table } from './table.js';
+import { BB, blindLevel, Table } from './table.js';
 import { decide, equity, favour, STYLES } from './bots.js';
 
 const card = (name) => '23456789TJQKA'.indexOf(name[0]) * 4 + 'cdhs'.indexOf(name[1]);
@@ -113,6 +113,15 @@ test('the big blind may still raise when everyone limps', () => {
   assert.deepEqual(table.seats.map((s, i) => table.position(i)), ['BTN', 'SB', 'BB']);
 });
 
+test('blinds rise every ten hands, until the starting stack is worth 10 of them', () => {
+  assert.deepEqual([0, 9, 10, 25, 30, 500].map((n) => blindLevel(n, 50)), [1, 1, 1.5, 2, 3, 5]);
+  assert.deepEqual([20, 100].map((stack) => blindLevel(500, stack)), [2, 10]);
+  const table = new Table(Array(3).fill({ stack: 1000, style: 'balanced' }), 0, seeded(1), 30);
+  table.deal();
+  assert.deepEqual(table.seats.map((s) => s.stack), [1000, 985, 940]); // the last one also pays the ante
+  assert.equal(table.legal().least, 60);
+});
+
 test('a flop suits the raiser when it is high and dry', () => {
   assert.ok(favour(hand('Ac 7d 2h')) > 0.8 && favour(hand('7c 6c 5c')) < 0.2);
 });
@@ -125,9 +134,10 @@ test('opponents play by the rules, each in their own style, and do nothing silly
   const hands = Number(process.env.HANDS ?? 2500);
   for (let g = 0; g < hands; g += 1) {
     const n = 3 + (g % 6);
-    const depth = [10, 20, 50, 100][g % 4] * BB;
+    const blind = [BB, 30, 200][g % 3];
+    const depth = [10, 20, 50, 100][g % 4] * blind;
     const seats = Array.from({ length: n }, (_, i) => ({ stack: Math.round(depth * (0.5 + random())), style: kinds[(i + g) % 4] }));
-    const table = new Table(seats, g % n, random);
+    const table = new Table(seats, g % n, random, blind);
     playOut(table, random, (t, move) => {
       const s = t.seats[t.turn];
       const note = seen[s.style];

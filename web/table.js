@@ -1,18 +1,30 @@
 // A full no-limit table for free play: any number of players to the river, all-ins and side pots.
-// Chips are whole numbers, 10 to a big blind.
+// Chips are whole numbers.
 
 import { shuffle, worth } from './deck.js';
 
+/** The big blind, unless a table is given another. */
 export const BB = 10;
+
+/** With rising blinds: how many hands each level lasts, and the blinds against the first level. */
+export const LEVEL_HANDS = 10;
+const LEVELS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10];
+
+/** How far the blinds have risen after so many hands. They stop where `stack`, in big blinds, is worth 10. */
+export function blindLevel(hands, stack) {
+  const open = LEVELS.filter((x) => stack / x >= 10);
+  return open[Math.min(Math.floor(hands / LEVEL_HANDS), open.length - 1)];
+}
 
 const POSITIONS = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 
 export class Table {
   /** `seats` is a list of { stack, style }. Seat 0 is the player's. */
-  constructor(seats, button, random = Math.random) {
+  constructor(seats, button, random = Math.random, blind = BB) {
     this.seats = seats.map((s) => ({ ...s }));
     this.button = button;
     this.random = random;
+    this.blind = blind;
   }
 
   get size() {
@@ -41,14 +53,14 @@ export class Table {
     this.dead = 0;
     this.result = null;
     const [sb, bb] = [(this.button + 1) % n, (this.button + 2) % n];
-    this.pay(sb, BB / 2);
-    this.pay(bb, BB);
+    this.pay(sb, this.blind / 2);
+    this.pay(bb, this.blind);
     // The big blind pays the ante for everyone.
-    const ante = Math.min(BB, this.seats[bb].stack);
+    const ante = Math.min(this.blind, this.seats[bb].stack);
     this.seats[bb].stack -= ante;
     this.dead = ante;
-    this.high = BB;
-    this.step = BB; // the smallest full raise
+    this.high = this.blind;
+    this.step = this.blind; // the smallest full raise
     this.turn = this.next(bb);
     if (this.settled()) this.turn = -1;
   }
@@ -146,7 +158,7 @@ export class Table {
     this.board = this.runout.slice(0, this.street + 2);
     this.raises = 0;
     this.high = 0;
-    this.step = BB;
+    this.step = this.blind;
     this.seats.forEach((s) => {
       s.bet = 0;
       s.acted = false;

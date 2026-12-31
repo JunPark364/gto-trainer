@@ -3,7 +3,6 @@
 // They see only what a player at the table would see.
 
 import { HANDS, place, worth } from './deck.js';
-import { BB } from './table.js';
 
 /**
  * open: hands played, against a sound range. raise: how many of those are raised, not limped.
@@ -37,7 +36,7 @@ function range(table, i) {
   if (last.raises === 2) return 0.09;
   const n = table.size;
   const behind = (table.button + 2 - i + 2 * n) % n;
-  return last.kind === 'allin' && s.before > 15 * BB ? 0.15 : clamp(OPEN[behind] ?? 0.2, 0.17, 0.5);
+  return last.kind === 'allin' && s.before > 15 * table.blind ? 0.15 : clamp(OPEN[behind] ?? 0.2, 0.17, 0.5);
 }
 
 /** The chance to win against everyone left, given what they have done so far. A split counts half. */
@@ -103,18 +102,19 @@ export function favour(board) {
   return clamp(x, 0, 1);
 }
 
-const half = (x) => Math.round(x / 5) * 5; // half a big blind
+/** To the nearest half big blind. */
+const neat = (table, x) => Math.round(x / (table.blind / 2)) * (table.blind / 2);
 
 /** A bet of this share of the pot, or everything when little would be left. */
 function bet(table, share) {
   const { most } = table.legal();
-  const to = Math.max(BB, table.pot * share);
-  return { act: 'raise', to: to > 0.6 * most ? most : half(to) };
+  const to = Math.max(table.blind, table.pot * share);
+  return { act: 'raise', to: to > 0.6 * most ? most : neat(table, to) };
 }
 
 function raiseTo(table, to) {
   const { most } = table.legal();
-  return { act: 'raise', to: to > 0.45 * most ? most : half(to) };
+  return { act: 'raise', to: to > 0.45 * most ? most : neat(table, to) };
 }
 
 function beforeFlop(table, me, style, random) {
@@ -126,11 +126,11 @@ function beforeFlop(table, me, style, random) {
   const behind = (table.button + 2 - me + 2 * n) % n;
   const bigBlind = behind === 0;
   const within = (share) => random() < above(share, at, 0.08 * share + 0.004);
-  const depth = most / BB;
+  const depth = most / table.blind;
   const limpers = table.seats.filter((x) => x.label === 'limp').length;
 
   if (table.raises === 0) {
-    if (bigBlind) return canRaise && within(0.12 * style.three) ? raiseTo(table, (3 + limpers) * BB) : { act: 'check' };
+    if (bigBlind) return canRaise && within(0.12 * style.three) ? raiseTo(table, (3 + limpers) * table.blind) : { act: 'check' };
     const share = clamp(OPEN[behind] * style.open * (limpers ? 0.75 : 1), 0, 0.85);
     // With a short stack the only raise is all in, with somewhat fewer hands.
     if (depth <= 12) {
@@ -141,7 +141,7 @@ function beforeFlop(table, me, style, random) {
       const cheap = (behind === 1 || limpers > 0) && within(Math.min(0.9, share * 1.5));
       return cheap && random() < 0.4 * style.open ** 3 ? { act: 'call' } : { act: 'fold' };
     }
-    if (random() < style.raise || (at < 0.04 && random() < 0.7)) return raiseTo(table, ((behind === 1 ? 3 : 2.3) + limpers) * BB);
+    if (random() < style.raise || (at < 0.04 && random() < 0.7)) return raiseTo(table, ((behind === 1 ? 3 : 2.3) + limpers) * table.blind);
     return { act: 'call' };
   }
 
@@ -151,7 +151,7 @@ function beforeFlop(table, me, style, random) {
     const opener = (table.button + 2 - table.raiser + 2 * n) % n;
     const loose = clamp(OPEN[opener] ?? 0.2, 0.17, 0.5) / 0.26; // an early raise is stronger
     if (canRaise && within(0.055 * style.three * Math.sqrt(loose))) {
-      return raiseTo(table, table.high * (behind <= 1 ? 3.8 : 3.1) + (table.live.length > 4 ? BB : 0));
+      return raiseTo(table, table.high * (behind <= 1 ? 3.8 : 3.1) + (table.live.length > 4 ? table.blind : 0));
     }
     if (deep) {
       // Now and then a hand that is just too weak to call makes a good bluff.
