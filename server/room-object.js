@@ -19,7 +19,7 @@ export class GameRoom extends DurableObject {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       const kept = await ctx.storage.get('room');
-      this.room = kept ? new Room(kept.state, random) : null;
+      this.room = kept ? new Room(kept.state, random, Math.random) : null;
       this.used = kept?.used ?? 0;
       this.alarmAt = await ctx.storage.getAlarm();
     });
@@ -32,7 +32,7 @@ export class GameRoom extends DurableObject {
   /** Makes a room with its first player in it. False when this number is in use. */
   async create(settings, token, name) {
     if (!this.expired) return false;
-    this.room = Room.create(settings, random);
+    this.room = Room.create(settings, random, Math.random);
     this.room.join(token, name, Date.now());
     await this.keep(true);
     return true;
@@ -86,7 +86,8 @@ export class GameRoom extends DurableObject {
     // Without a time limit nothing else would notice that the player to act has gone.
     const watch = this.room.actor && !this.room.state.deadline ? Date.now() + SILENT_MS : 0;
     const at = this.room.wake || watch || this.used + EXPIRE_MS + 1000;
-    // An alarm that comes too early does no harm: it sets the next one.
+    // An alarm that comes too early does no harm: it sets the next one. Times are whole milliseconds: with a
+    // fraction the alarm comes just before the room is due, and the one set then for the same moment is lost.
     if (this.alarmAt && this.alarmAt <= at) return;
     this.alarmAt = at;
     await this.ctx.storage.setAlarm(at);

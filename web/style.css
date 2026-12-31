@@ -180,6 +180,8 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); }
 .tall { min-height: 100svh; display: flex; flex-direction: column; }
 .tall > .foot { margin-top: auto; }
 .page.tall .tab { padding: 0 15px; }
+.page.tall .tabs.even { gap: 6px; }
+.page.tall .even .tab { flex: 1; min-width: 0; padding: 0; }
 .field { position: relative; }
 .name { min-height: 64px; padding-right: 70px; font-size: 1.5rem; font-weight: 700; }
 .count { position: absolute; right: 18px; top: 50%; transform: translateY(-50%); color: var(--soft); }

@@ -21,10 +21,10 @@ export function newGame({ players, stack, shown, rising }, random = Math.random)
 export const alive = (game) => game.seats.map((_, i) => i).filter((i) => game.seats[i].stack > 0);
 
 /** The blinds after so many hands. They stop when all chips together are worth 40 big blinds. */
-export function level(game, hands = game.hands) {
+export function level(game, hands = game.hands, every = LEVEL_HANDS) {
   if (!game.rising) return 1;
   const open = LEVELS.filter((x) => (game.stack * game.seats.length) / x >= 40);
-  return open[Math.min(Math.floor(hands / LEVEL_HANDS), open.length - 1)];
+  return open[Math.min(Math.floor(hands / every), open.length - 1)];
 }
 
 /** The game after a hand that left these chips, by seat. `place` is set once it is over for the player. */

@@ -232,4 +232,4 @@ export function drawStyles(n, random = Math.random) {
   return list;
 }
 
-const drawStyle = (random = Math.random) => DEALT[Math.floor(random() * DEALT.length)];
+export const drawStyle = (random = Math.random) => DEALT[Math.floor(random() * DEALT.length)];

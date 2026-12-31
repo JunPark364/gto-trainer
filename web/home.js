@@ -3,7 +3,7 @@
 
 import { num, STREETS } from './hand.js';
 import { describe } from './why.js';
-import { CHAT_MS, CHIPS, cleanSeatName, NAME_LENGTH, PHRASES, raiseSizes, STACKS, TIMES } from './rules.js';
+import { BLIND_HANDS, CHAT_MS, CHIPS, cleanSeatName, MAX_PLAYERS, MIN_PLAYERS, NAME_LENGTH, PHRASES, raiseSizes, STACKS, TIMES } from './rules.js';
 import { button, cards, h, seatList, show, tableBoard } from './ui.js';
 
 const PING_MS = 25_000;
@@ -50,7 +50,7 @@ function address(code) {
 const ERRORS = {
   name: `이름은 글자나 숫자로 ${NAME_LENGTH}글자까지 쓸 수 있습니다.`,
   taken: '이 방에 이미 있는 이름입니다. 다른 이름을 써 주세요.',
-  full: '방이 가득 찼습니다. 8명까지 들어올 수 있습니다.',
+  full: '정해진 인원이 모두 들어왔습니다.',
   started: '토너먼트가 이미 시작해서 들어갈 수 없습니다.',
   alone: '칠 수 있는 사람이 두 명 이상 있어야 합니다.',
 };
@@ -94,7 +94,7 @@ export function homeGame(home) {
     h('div', 'bar', button('link', home, '처음으로')),
     h('header', '',
       h('h1', '', '홈게임'),
-      h('p', 'lead', '각자 자기 휴대폰으로 같은 방에 들어와 실시간으로 칩니다. 2명부터 8명까지 함께할 수 있습니다.')),
+      h('p', 'lead', '각자 자기 휴대폰으로 같은 방에 들어와 실시간으로 칩니다. 최대 8명이고, 빈자리는 컴퓨터가 채웁니다.')),
     last && button('primary', () => enterRoom(home, last), `방 ${last}로 돌아가기`),
     button(last ? 'plain' : 'primary', () => create(home), '방 만들기'),
     h('hr'),
@@ -103,14 +103,14 @@ export function homeGame(home) {
     h('p', 'note foot', '칩은 놀이용 숫자일 뿐이며, 돈으로 바꿀 수 없습니다.')));
 }
 
-const FIRST = { cash: true, stack: 50, time: 30, ante: true };
+const FIRST = { seats: 6, cash: true, stack: 50, time: 30, ante: true };
 
 /** The settings of a room. `done` gets them; `back` leaves things as they were. */
-function settingsPage(start, title, action, back, done) {
+function settingsPage(start, title, action, back, done, people = 1) {
   const pick = { ...start };
   const updates = [];
   const update = () => updates.forEach((f) => f());
-  const choice = (key, name, options, note) => {
+  const choice = (key, name, options, note, cls = '') => {
     const tabs = options.map(([value, text]) => {
       const el = button('tab', () => { pick[key] = value; update(); }, text);
       updates.push(() => {
@@ -119,12 +119,15 @@ function settingsPage(start, title, action, back, done) {
       });
       return el;
     });
-    return h('div', 'stack', h('p', 'label', name), h('div', 'tabs', ...tabs), note);
+    return h('div', 'stack', h('p', 'label', name), h('div', `tabs ${cls}`, ...tabs), note);
   };
+  const counts = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => MIN_PLAYERS + i).filter((n) => n >= people);
+  const fill = h('p', 'note');
+  updates.push(() => { fill.textContent = `사람이 모자라면 남은 자리에 컴퓨터가 앉습니다.${pick.cash ? ' 나중에 사람이 들어오면 자리를 비켜 줍니다.' : ''}`; });
   const rules = h('ul', 'rules');
   updates.push(() => rules.replaceChildren(...(pick.cash
     ? ['칩을 다 잃으면 리바이할 수 있습니다.', '블라인드는 오르지 않습니다.', '아무 때나 들어오고 나갈 수 있습니다.']
-    : ['리바이는 없고, 칩을 다 잃으면 탈락합니다.', '블라인드는 10판마다 오릅니다. 100/200, 150/300, 200/400, 300/600 순서', '마지막까지 남은 사람이 우승합니다.']).map((x) => h('li', '', x))));
+    : ['리바이는 없고, 칩을 다 잃으면 탈락합니다.', '사람이 모두 탈락하면 남은 컴퓨터끼리는 칩 순서로 순위를 정합니다.', `블라인드는 ${BLIND_HANDS}판마다 오릅니다. 100/200, 150/300, 200/400, 300/600 순서`, '마지막까지 남은 사람이 우승합니다.']).map((x) => h('li', '', x))));
   const chips = h('p', 'note');
   updates.push(() => { chips.textContent = `블라인드 100/200으로 시작하면 ${(pick.stack * CHIPS).toLocaleString('en')}칩입니다.`; });
   const time = h('p', 'note');
@@ -132,6 +135,7 @@ function settingsPage(start, title, action, back, done) {
   show(h('section', 'page tall',
     h('div', 'bar', button('link', back, '뒤로')),
     h('h1', '', title),
+    choice('seats', '인원수', counts.map((n) => [n, `${n}명`]), fill, 'even'),
     choice('cash', '게임 방식', [[true, '링게임 (캐시)'], [false, '토너먼트']], rules),
     choice('stack', '시작 스택', STACKS.map((n) => [n, `${n}BB`]), chips),
     choice('time', '생각할 시간', TIMES.map((n) => [n, timeName(n)]), time),
@@ -214,7 +218,7 @@ export function enterRoom(home, code) {
 
 class RoomScreen {
   constructor(home, code) {
-    Object.assign(this, { home, code, view: null, page: 'table', tries: 0, picked: [], skipped: false, said: new Map(), chatOpen: false, quietUntil: 0 });
+    Object.assign(this, { home, code, view: null, page: 'table', tries: 0, picked: [], said: new Map(), chatOpen: false, quietUntil: 0 });
     this.unit = read(UNIT) === 'bb' ? 'bb' : 'chips';
     this.onSight = () => { if (document.visibilityState === 'visible') this.check(); };
     document.addEventListener('visibilitychange', this.onSight);
@@ -292,7 +296,7 @@ class RoomScreen {
       this.view = msg;
       this.heard = performance.now();
       write(ROOM, this.code);
-      if (!before || before.hands !== msg.hands) Object.assign(this, { picked: [], skipped: false });
+      if (!before || before.hands !== msg.hands) this.picked = [];
       if (before && before.phase !== msg.phase) this.page = 'table';
       if (before && (before.hands !== msg.hands || before.phase !== msg.phase)) this.warning = '';
       this.draw();
@@ -396,7 +400,7 @@ class RoomScreen {
     const { settings, players } = view;
     const host = players.find((p) => p.id === view.host);
     const mine = view.host === view.me;
-    const facts = () => h('dl', 'facts4', ...[['방식', settings.cash ? '링게임' : '토너먼트'], ['스택', `${settings.stack}BB`], ['시간', timeName(settings.time)], ['앤티', settings.ante ? '있음' : '없음']]
+    const facts = () => h('dl', 'facts4', ...[['인원', settings.seats ? `${settings.seats}명` : '8명까지'], ['방식', settings.cash ? '링게임' : '토너먼트'], ['스택', `${settings.stack}BB`], ['시간', timeName(settings.time)], ['앤티', settings.ante ? '있음' : '없음']]
       .map(([a, b]) => h('div', '', h('dt', '', a), h('dd', '', b))));
     const here = players.filter((p) => p.online).length;
     this.put(`lobby ${mine}`, 'page tall lobby', {
@@ -408,13 +412,13 @@ class RoomScreen {
           ? h('div', 'panel center', h('h1', 'label', '방 번호'), h('p', 'code', code), this.inviteButton('primary second'))
           : h('header', '', h('h1', '', `${host?.name ?? ''}님의 방`), h('p', 'lead', '방에 들어왔습니다.')),
         mine ? facts() : h('div', 'panel', facts())]],
-      people: [[players, view.host], () => [
+      people: [[players, view.host, view.bots], () => [
         h('h2', '', `들어온 사람 ${players.length}명`),
         h('ul', 'people', ...players.map((p) => h('li', p.online ? '' : 'off', h('i', 'dot'), h('b', '', p.id === view.me ? `${p.name} (나)` : p.name),
-          h('span', p.id === view.host ? 'odd' : '', p.id === view.host ? '방장' : p.online ? '들어옴' : '연결 끊김'))))]],
-      foot: [[mine, here, this.warning, settings.cash], () => (mine
-        ? h('div', 'stack', status(this.warning), Object.assign(button('primary', () => this.send({ t: 'start' }), here < 2 ? '한 명 더 들어오면 시작' : `${here}명으로 시작`), { disabled: here < 2 }),
-          h('p', 'note middle-text', '2명부터 시작할 수 있고, 최대 8명입니다.'))
+          h('span', p.id === view.host ? 'odd' : '', p.id === view.host ? '방장' : p.online ? '들어옴' : '연결 끊김')))),
+        view.bots > 0 && h('p', 'note', `지금 시작하면 빈자리 ${view.bots}개에 컴퓨터가 앉습니다.`)]],
+      foot: [[mine, here, view.bots, this.warning], () => (mine
+        ? h('div', 'stack', status(this.warning), Object.assign(button('primary', () => this.send({ t: 'start' }), here + view.bots < 2 ? '한 명 더 들어오면 시작' : view.bots ? `${here}명과 컴퓨터 ${view.bots}명으로 시작` : `${here}명으로 시작`), { disabled: here + view.bots < 2 }))
         : h('div', 'stack', h('p', 'panel center strong', '방장이 시작하기를 기다리고 있습니다'), this.inviteButton('plain')))],
     });
   }
@@ -422,7 +426,7 @@ class RoomScreen {
   settings() {
     this.page = 'settings';
     const back = () => { this.page = 'table'; this.draw(); };
-    settingsPage(this.view.settings, '설정 바꾸기', '저장', back, (settings) => { this.send({ t: 'settings', settings }); back(); });
+    settingsPage({ ...FIRST, ...this.view.settings }, '설정 바꾸기', '저장', back, (settings) => { this.send({ t: 'settings', settings }); back(); }, this.view.players.length);
   }
 
   confirmLeave() {
@@ -466,7 +470,7 @@ class RoomScreen {
         tableBoard({ street: table.over ? (table.showdown ? '쇼다운' : '판 끝') : STREETS[table.street], board: table.board, pot: money(table.pot) }),
         seatList({ hero: from, seats: players.map((p) => this.seat(p, money, said[p.id])) }))],
       chat: [[this.chatOpen], () => this.chat()],
-      foot: [[turn, view.hole, table.over, this.picked, this.skipped, view.shown, this.warning, view.host === view.me, me.stack, me.resting, me.won, me.net, me.folded, me.dealt, me.place, unit, view.clock && turn && 1, players.filter((p) => p.won).map((p) => p.id), players.find((p) => p.turn)?.name],
+      foot: [[turn, view.hole, table.over, this.picked, view.done, view.waiting, view.enough, view.shown, me.stack, me.resting, me.won, me.net, me.folded, me.dealt, me.place, unit, view.clock && turn && 1, players.filter((p) => p.won).map((p) => p.id), players.find((p) => p.turn)?.name],
         () => this.foot(me, money)],
     });
     this.tickClock();
@@ -519,7 +523,6 @@ class RoomScreen {
   foot(me, money) {
     const { view } = this;
     const { table, turn, hole } = view;
-    const mine = view.host === view.me;
     const text = (title, small, cls = '') => h('div', 'say', h('p', `strong ${cls}`, title), small && h('p', 'note', small));
     const wide = (cls, onclick, name) => button(`choice wide ${cls}`, onclick, h('b', '', name));
     const rest = () => (me.place ? null : wide('fold', () => this.send({ t: 'rest', on: !me.resting }), me.resting ? '다시 치기' : '잠시 쉬기'));
@@ -549,13 +552,12 @@ class RoomScreen {
     const left = [0, 1].filter((i) => !view.shown.includes(i));
     const picked = this.picked.filter((i) => left.includes(i));
     const small = best ? `이긴 패: ${best}` : (canShow
-      ? view.shown.length ? '한 장을 공개했습니다.' : this.skipped ? '공개하지 않았습니다.' : '공개할 카드를 눌러 고르세요.'
+      ? view.shown.length ? '한 장을 공개했습니다.' : view.done ? '공개하지 않았습니다.' : '공개할 카드를 눌러 고르세요.'
       : view.shown.length ? '모두 공개했습니다.' : '');
     const card = (name, i) => {
       if (!canShow || view.shown.includes(i)) return cards([name], 'big');
       const el = button(`pick ${picked.includes(i) ? 'on' : ''}`, () => {
         this.picked = picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i];
-        this.skipped = false;
         this.draw();
       }, cards([name], 'big'));
       el.setAttribute('aria-pressed', String(picked.includes(i)));
@@ -565,13 +567,14 @@ class RoomScreen {
     const reveal = button('choice wide light', () => { this.send({ t: 'show', cards: picked }); this.picked = []; }, h('b', '', picked.length === 2 ? '두 장 공개' : picked.length ? '한 장 공개' : '카드 공개'));
     reveal.disabled = !picked.length;
     const broke = me.stack === 0 && !me.place;
+    const pass = (name) => wide('fold', () => { this.picked = []; this.send({ t: 'next' }); }, name);
+    const wait = view.waiting.length ? `${view.waiting.join(', ')}님을 기다리는 중입니다`
+      : view.enough ? '곧 다음 판이 시작됩니다' : broke ? '리바이하면 다음 판을 시작합니다' : '함께 칠 사람을 기다리는 중입니다';
     return [
       h('div', 'mine', hole && h('span', 'cards', ...hole.map(card)), h('div', 'say', headline, small && h('p', 'note', small))),
-      this.warning && status(this.warning),
       h('div', 'choices',
-        ...(canShow && !this.skipped && !view.shown.length || picked.length ? [reveal, wide('fold', () => { this.picked = []; this.skipped = true; this.draw(); }, '그냥 넘기기')] : []),
+        ...(view.done ? [picked.length > 0 && reveal, h('p', 'note wait', wait)] : canShow ? [reveal, pass('그냥 넘기기')] : [pass('다음 판으로')]),
         ...(broke ? [this.rebuyButton(money)] : []),
-        mine ? button(`choice ${broke ? 'full' : 'wide go'}`, () => this.send({ t: 'start' }), h('b', '', '다음 판 시작')) : h('p', 'note wait', '방장이 다음 판을 시작합니다'),
         broke ? null : rest())];
   }
 
