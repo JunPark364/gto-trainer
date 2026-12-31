@@ -1,11 +1,10 @@
 import { Hand, replay, STREETS, MARKS, NEVER, num, actionName, optionName } from './hand.js';
 import { explain } from './why.js';
 import { Store } from './store.js';
+import { bb, button, calm, cards, h, show, signed, tableView } from './ui.js';
+import { freePlay } from './free.js';
 import { cleanName, isRight, allRight, summary } from './player.js';
 
-const app = document.getElementById('app');
-const SUITS = { c: '♣', d: '♦', h: '♥', s: '♠' };
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const STEP_MS = calm ? 0 : 420;
 const DEAL_MS = calm ? 0 : 700;
 
@@ -44,37 +43,7 @@ function nextId() {
 
 // --- small pieces -----------------------------------------------------------------------------
 
-const h = (tag, cls, ...kids) => {
-  const el = document.createElement(tag);
-  if (cls) el.className = cls;
-  el.append(...kids.filter((k) => k != null && k !== false));
-  return el;
-};
-
-const button = (cls, onclick, ...kids) => {
-  const el = h('button', cls, ...kids);
-  el.type = 'button';
-  el.addEventListener('click', onclick);
-  return el;
-};
-
-function card(name, size = '') {
-  const el = h('span', `card ${name[1]} ${size}`, h('b', '', name[0] === 'T' ? '10' : name[0]), h('i', '', SUITS[name[1]]));
-  el.setAttribute('role', 'img');
-  el.setAttribute('aria-label', name);
-  return el;
-}
-
-const cards = (names, size) => h('span', 'cards', ...names.map((c) => card(c, size)));
-const bb = (x) => `${num(x)}BB`;
 const share = (right, all) => (all ? `${Math.round((right / all) * 100)}%` : '없음');
-const signed = (x) => (x > 0 ? `+${num(x)}` : num(x)) + 'BB';
-
-function show(...kids) {
-  app.replaceChildren(...kids);
-  scrollTo(0, 0);
-}
-
 const showError = (e) => {
   console.error(e);
   show(h('section', 'page', h('p', '', '문제를 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.'), button('primary', home, '다시 시도')));
@@ -151,14 +120,15 @@ async function home() {
   show(h('section', 'page home',
     h('header', '',
       h('h1', '', '홀덤 GTO 트레이너'),
-      h('p', 'lead', '프리플랍부터 리버까지 직접 판단하고, 판이 끝나면 결정마다 GTO와 비교합니다.')),
+      h('p', 'lead', 'GTO 연습은 판이 끝나면 결정마다 GTO와 비교합니다. 자유 플레이는 채점 없이 성향이 다른 상대들과 칩니다.')),
     h('dl', 'facts',
       h('div', '', h('dt', '', '플레이한 판'), h('dd', '', String(all.hands))),
       h('div', '', h('dt', '', '정답률'), h('dd', '', share(all.right, all.decisions)))),
     h('div', 'stack',
-      button('primary', () => play(nextId()), '새 판 시작'),
+      button('primary', () => play(nextId()), 'GTO 연습'),
+      button('primary second', () => { run += 1; freePlay(home, store.name); }, '자유 플레이'),
       button('plain', () => records(), store.name ? `${store.name}님의 기록` : '내 기록')),
-    h('p', 'note', `문제 ${index.length}개가 들어 있습니다. 토너먼트 방식(빅블라인드 앤티 1BB)이고, 모두 같은 스택으로 시작합니다.`)));
+    h('p', 'note', `GTO 연습 문제는 ${index.length}개입니다. 토너먼트 방식(빅블라인드 앤티 1BB)이고, 모두 같은 스택으로 시작합니다.`)));
 }
 
 // --- play -------------------------------------------------------------------------------------
@@ -203,41 +173,28 @@ async function play(id) {
   setTimeout(advance, DEAL_MS);
 }
 
-/** One seat at the round table. The player is at the bottom and the others follow clockwise. */
-function seat(hand, i, active) {
-  const { problem, hero, node } = hand;
-  const n = problem.players;
-  const angle = Math.PI / 2 + ((i - hero + n) % n) * ((2 * Math.PI) / n);
-  const shown = hand.over && node.how === 'showdown' && node.seat === i;
-  const state = [i === hero && 'hero', hand.folded[i] && 'out', active && 'active'].filter(Boolean).join(' ');
-  const el = h('li', `seat ${state}`,
-    i !== hero && !hand.folded[i] && !shown && h('span', 'backs', h('i'), h('i')),
-    h('span', 'pos', i === hero ? `나 ${problem.seats[i]}` : problem.seats[i]),
-    shown ? cards(problem.cards[i], 'tiny') : h('span', 'chips', num(hand.stacks[i])),
-    h('span', 'did', hand.labels[i] || (hand.bets[i] ? num(hand.bets[i]) : '')),
-    i === n - 3 && h('span', 'dealer', 'D'));
-  el.style.left = `${50 + 41 * Math.cos(angle)}%`;
-  el.style.top = `${50 + 41 * Math.sin(angle)}%`;
-  return el;
-}
-
 function draw(hand, onChoose) {
   const { problem, hero, node } = hand;
-  const slots = [...hand.board.map((c) => card(c, 'mid')), ...Array(5 - hand.board.length).fill(0).map(() => h('span', 'card mid empty'))];
   const turn = onChoose ? hero : node.t === 'act' ? node.seat : -1;
-  const status = hand.over ? result(hand) : onChoose ? '내 차례입니다' : '';
-  show(h('section', 'table',
-    h('div', 'bar', button('link', home, '나가기'), h('span', '', `${problem.players}명, ${problem.stack}BB`)),
-    h('div', 'ring',
-      h('div', 'felt'),
-      h('div', 'middle',
-        h('p', 'street', STREETS[hand.street]),
-        h('div', 'board', ...slots),
-        h('p', 'pot', '팟 ', h('strong', '', bb(hand.pot)))),
-      h('ul', 'seats', ...problem.seats.map((_, i) => seat(hand, i, i === turn)))),
-    h('div', 'me',
-      h('div', 'mine', cards(problem.cards[hero], 'big'), h('p', 'status', status)),
-      h('div', 'choices', ...(onChoose ? optionButtons(hand, onChoose) : [])))));
+  show(tableView({
+    bar: [button('link', home, '나가기'), h('span', '', `${problem.players}명, ${problem.stack}BB`)],
+    seats: problem.seats.map((pos, i) => ({
+      pos,
+      chips: num(hand.stacks[i]),
+      did: hand.labels[i] || (hand.bets[i] ? num(hand.bets[i]) : ''),
+      folded: hand.folded[i],
+      active: i === turn,
+      cards: hand.over && node.how === 'showdown' && node.seat === i ? problem.cards[i] : null,
+    })),
+    hero,
+    dealer: problem.players - 3,
+    street: STREETS[hand.street],
+    board: hand.board,
+    pot: bb(hand.pot),
+    hole: problem.cards[hero],
+    status: hand.over ? result(hand) : onChoose ? '내 차례입니다' : '',
+    choices: onChoose ? optionButtons(hand, onChoose) : [],
+  }));
 }
 
 function optionButtons(hand, onChoose) {
