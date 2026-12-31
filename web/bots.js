@@ -34,8 +34,7 @@ function range(table, i) {
   if (last.kind === 'call') return last.raises > 1 ? 0.12 : 0.32;
   if (last.raises >= 3) return 0.04;
   if (last.raises === 2) return 0.09;
-  const n = table.size;
-  const behind = (table.button + 2 - i + 2 * n) % n;
+  const behind = table.behind(i);
   return last.kind === 'allin' && s.before > 15 * table.blind ? 0.15 : clamp(OPEN[behind] ?? 0.2, 0.17, 0.5);
 }
 
@@ -122,8 +121,7 @@ function beforeFlop(table, me, style, random) {
   const { call, canRaise, most } = table.legal();
   const at = place(s.hole);
   const suited = (s.hole[0] & 3) === (s.hole[1] & 3);
-  const n = table.size;
-  const behind = (table.button + 2 - me + 2 * n) % n;
+  const behind = table.behind(me);
   const bigBlind = behind === 0;
   const within = (share) => random() < above(share, at, 0.08 * share + 0.004);
   const depth = most / table.blind;
@@ -131,7 +129,8 @@ function beforeFlop(table, me, style, random) {
 
   if (table.raises === 0) {
     if (bigBlind) return canRaise && within(0.12 * style.three) ? raiseTo(table, (3 + limpers) * table.blind) : { act: 'check' };
-    const share = clamp(OPEN[behind] * style.open * (limpers ? 0.75 : 1), 0, 0.85);
+    // Against a single player the button plays most hands.
+    const share = clamp(OPEN[behind] * (table.size === 2 ? 1.25 : 1) * style.open * (limpers ? 0.75 : 1), 0, 0.85);
     // With a short stack the only raise is all in, with somewhat fewer hands.
     if (depth <= 12) {
       return within(share * 0.75) ? { act: 'raise', to: most } : { act: 'fold' };
@@ -148,7 +147,7 @@ function beforeFlop(table, me, style, random) {
   const need = call / (table.pot + call);
   const deep = call < 0.25 * most;
   if (table.raises === 1) {
-    const opener = (table.button + 2 - table.raiser + 2 * n) % n;
+    const opener = table.behind(table.raiser);
     const loose = clamp(OPEN[opener] ?? 0.2, 0.17, 0.5) / 0.26; // an early raise is stronger
     if (canRaise && within(0.055 * style.three * Math.sqrt(loose))) {
       return raiseTo(table, table.high * (behind <= 1 ? 3.8 : 3.1) + (table.live.length > 4 ? table.blind : 0));
@@ -233,4 +232,4 @@ export function drawStyles(n, random = Math.random) {
   return list;
 }
 
-export const drawStyle = (random = Math.random) => DEALT[Math.floor(random() * DEALT.length)];
+const drawStyle = (random = Math.random) => DEALT[Math.floor(random() * DEALT.length)];

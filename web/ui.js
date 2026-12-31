@@ -42,7 +42,7 @@ function seat(view, i) {
   const s = seats[i];
   const n = seats.length;
   const angle = Math.PI / 2 + ((i - hero + n) % n) * ((2 * Math.PI) / n);
-  const state = [i === hero && 'hero', s.folded && 'out', s.active && 'active', s.won && 'won'].filter(Boolean).join(' ');
+  const state = [i === hero && 'hero', s.folded && 'out', s.active && 'active', s.won && 'won', s.gone && 'gone'].filter(Boolean).join(' ');
   const el = h('li', `seat ${state}`,
     i !== hero && !s.folded && !s.cards && h('span', 'backs', h('i'), h('i')),
     s.kind && h('span', `kind ${s.kind.id}`, s.kind.tag),

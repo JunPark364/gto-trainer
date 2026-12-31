@@ -6,16 +6,6 @@ import { shuffle, worth } from './deck.js';
 /** The big blind, unless a table is given another. */
 export const BB = 10;
 
-/** With rising blinds: how many hands each level lasts, and the blinds against the first level. */
-export const LEVEL_HANDS = 10;
-const LEVELS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10];
-
-/** How far the blinds have risen after so many hands. They stop where `stack`, in big blinds, is worth 10. */
-export function blindLevel(hands, stack) {
-  const open = LEVELS.filter((x) => stack / x >= 10);
-  return open[Math.min(Math.floor(hands / LEVEL_HANDS), open.length - 1)];
-}
-
 const POSITIONS = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 
 export class Table {
@@ -31,11 +21,19 @@ export class Table {
     return this.seats.length;
   }
 
+  /** Two players: the button posts the small blind and acts first before the flop, last after it. */
+  get bigBlind() {
+    return (this.button + (this.size === 2 ? 1 : 2)) % this.size;
+  }
+
+  /** How many are still to act behind a seat before the flop: 0 for the big blind, 1 for the small. */
+  behind(i) {
+    return (this.bigBlind - i + this.size) % this.size;
+  }
+
   /** What each seat is called in this hand. */
   position(i) {
-    const n = this.size;
-    // The button is third from last in the list, the big blind last.
-    return POSITIONS[8 - n + ((i - this.button - 3 + 2 * n) % n)];
+    return POSITIONS[7 - this.behind(i)];
   }
 
   deal() {
@@ -52,7 +50,8 @@ export class Table {
     this.preflopRaiser = -1;
     this.dead = 0;
     this.result = null;
-    const [sb, bb] = [(this.button + 1) % n, (this.button + 2) % n];
+    const bb = this.bigBlind;
+    const sb = (bb - 1 + n) % n;
     this.pay(sb, this.blind / 2);
     this.pay(bb, this.blind);
     // The big blind pays the ante for everyone.
@@ -93,7 +92,8 @@ export class Table {
     const owing = this.seats.map((_, i) => i).filter((i) => this.owes(i));
     if (!owing.length) return true;
     // A single player with chips has nobody to bet against once the bet is matched.
-    return this.live.filter((s) => s.stack > 0).length === 1 && this.seats[owing[0]].bet >= this.high;
+    const one = this.seats[owing[0]];
+    return this.live.every((s) => s === one || (s.stack === 0 && s.bet <= one.bet));
   }
 
   /** The next seat after `i` that has a decision, or -1. */
