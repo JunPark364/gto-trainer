@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardName, HANDS, place, worth } from './deck.js';
-import { BB, blindLevel, Table } from './table.js';
+import { BB, Table } from './table.js';
+import { afterHand, alive, level, newGame, UNIT } from './tournament.js';
 import { decide, equity, favour, STYLES } from './bots.js';
 
 const card = (name) => '23456789TJQKA'.indexOf(name[0]) * 4 + 'cdhs'.indexOf(name[1]);
@@ -113,13 +114,67 @@ test('the big blind may still raise when everyone limps', () => {
   assert.deepEqual(table.seats.map((s, i) => table.position(i)), ['BTN', 'SB', 'BB']);
 });
 
-test('blinds rise every ten hands, until the starting stack is worth 10 of them', () => {
-  assert.deepEqual([0, 9, 10, 25, 30, 500].map((n) => blindLevel(n, 50)), [1, 1, 1.5, 2, 3, 5]);
-  assert.deepEqual([20, 100].map((stack) => blindLevel(500, stack)), [2, 10]);
+test('blinds rise every ten hands, until all chips are worth 40 of them', () => {
+  const at = (players, stack, hands) => level({ ...newGame({ players, stack, rising: true, shown: true }), hands });
+  assert.deepEqual([0, 9, 10, 25, 30, 500].map((n) => at(6, 50, n)), [1, 1, 1.5, 2, 3, 6]);
+  assert.deepEqual([at(3, 20, 500), at(8, 100, 500)], [1.5, 20]);
+  assert.equal(level({ ...newGame({ players: 6, stack: 50, rising: false }), hands: 99 }), 1);
   const table = new Table(Array(3).fill({ stack: 1000, style: 'balanced' }), 0, seeded(1), 30);
   table.deal();
   assert.deepEqual(table.seats.map((s) => s.stack), [1000, 985, 940]); // the last one also pays the ante
   assert.equal(table.legal().least, 60);
+});
+
+test('with two players the button is the small blind, first before the flop and last after it', () => {
+  const table = rigged([1000, 1000], ['Ac Ad', 'Kc Kd'], '2h 3s 7d 8h 9s', 1);
+  assert.deepEqual([table.position(1), table.position(0)], ['SB', 'BB']);
+  assert.deepEqual(table.seats.map((s) => s.bet), [10, 5]);
+  assert.equal(table.turn, 1);
+  table.act('call');
+  assert.equal(table.turn, 0);
+  table.act('check');
+  table.proceed();
+  assert.equal(table.turn, 0);
+});
+
+test('nobody is asked to call an all-in that is already covered', () => {
+  // The big blind has only 3 chips, less than the small blind has posted.
+  const table = rigged([3, 1000], ['Ac Ad', 'Kc Kd'], '2h 3s 7d 8h 9s', 1);
+  assert.equal(table.turn, -1);
+  while (!table.result) table.proceed();
+  assert.deepEqual(table.seats.map((s) => s.stack), [6, 997]);
+});
+
+test('whoever loses all chips is out, and places go by chips before the hand', () => {
+  const game = { ...newGame({ players: 4, stack: 50, rising: true, shown: true }), button: 1 };
+  game.seats.forEach((s, i) => { s.stack = [300, 500, 200, 3000][i]; });
+  const next = afterHand(game, [700, 0, 0, 3300]);
+  assert.deepEqual([next.button, next.hands, next.place, alive(next)], [3, 1, undefined, [0, 3]]);
+  assert.equal(afterHand(game, [0, 0, 0, 4000]).place, 3); // one other had more, one had less
+  assert.equal(afterHand(game, [0, 500, 200, 3300]).place, 4);
+  assert.equal(afterHand(game, [4000, 0, 0, 0]).place, 1);
+});
+
+test('tournaments end with one winner and all the chips', () => {
+  const random = seeded(11);
+  const lengths = [];
+  for (let k = 0; k < 24; k += 1) {
+    const players = [3, 6, 8][k % 3];
+    const stack = [20, 50, 100][(k >> 1) % 3];
+    let game = newGame({ players, stack, rising: true, shown: true }, random);
+    game.seats[0].style = 'balanced';
+    // Goes on after seat 0 is out, to see the others to the end.
+    while (alive(game).length > 1) {
+      const who = alive(game);
+      const table = new Table(who.map((i) => game.seats[i]), who.indexOf(game.button), random, UNIT * level(game));
+      playOut(table, random);
+      game = afterHand(game, game.seats.map((_, i) => (who.includes(i) ? table.seats[who.indexOf(i)].stack : 0)));
+      assert.ok(game.hands < 3000, 'the tournament never ends');
+      assert.equal(game.seats.reduce((a, s) => a + s.stack, 0), players * stack * UNIT);
+    }
+    lengths.push(game.hands);
+  }
+  if (process.env.SHOW) console.log(`hands to a winner: ${lengths.join(' ')}`);
 });
 
 test('a flop suits the raiser when it is high and dry', () => {
@@ -133,7 +188,7 @@ test('opponents play by the rules, each in their own style, and do nothing silly
   let flops = 0;
   const hands = Number(process.env.HANDS ?? 2500);
   for (let g = 0; g < hands; g += 1) {
-    const n = 3 + (g % 6);
+    const n = 2 + (g % 7);
     const blind = [BB, 30, 200][g % 3];
     const depth = [10, 20, 50, 100][g % 4] * blind;
     const seats = Array.from({ length: n }, (_, i) => ({ stack: Math.round(depth * (0.5 + random())), style: kinds[(i + g) % 4] }));
