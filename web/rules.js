@@ -3,6 +3,8 @@
 /** Chips to the first big blind: the game starts at 100/200. */
 export const CHIPS = 200;
 export const MAX_PLAYERS = 8;
+export const MIN_PLAYERS = 2;
+export const BLIND_HANDS = 6; // how many hands each level of a tournament lasts
 export const NAME_LENGTH = 3;
 export const STACKS = [20, 50, 100, 200];
 export const TIMES = [15, 30, 60, 0]; // seconds to think, 0 for no limit
@@ -20,10 +22,11 @@ export function cleanSeatName(text) {
   return /^[\p{L}\p{N}]+$/u.test(name) && letters(name).length <= NAME_LENGTH ? name : null;
 }
 
-/** `cash` is a ring game, otherwise it is a tournament. Null if these are not settings. */
+/** `cash` is a ring game, otherwise it is a tournament. `seats` counts people and computers. Null if these are not settings. */
 export function cleanSettings(x) {
-  const ok = x && typeof x.cash === 'boolean' && STACKS.includes(x.stack) && TIMES.includes(x.time) && typeof x.ante === 'boolean';
-  return ok ? { cash: x.cash, stack: x.stack, time: x.time, ante: x.ante } : null;
+  const ok = x && typeof x.cash === 'boolean' && STACKS.includes(x.stack) && TIMES.includes(x.time) && typeof x.ante === 'boolean'
+    && Number.isInteger(x.seats) && x.seats >= MIN_PLAYERS && x.seats <= MAX_PLAYERS;
+  return ok ? { cash: x.cash, stack: x.stack, time: x.time, ante: x.ante, seats: x.seats } : null;
 }
 
 /** The raises on offer, as totals for the street. Sizes that would take the whole stack are left out. */
