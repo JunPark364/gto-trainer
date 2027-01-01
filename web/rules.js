@@ -9,7 +9,7 @@ export const NAME_LENGTH = 3;
 export const STACKS = [20, 50, 100, 200];
 export const TIMES = [15, 30, 60, 0]; // seconds to think, 0 for no limit
 
-export const PHRASES = ['왔다', '너 일루와', '쉽냐?', '어렵냐?', '스퀴즈!!!'];
+export const PHRASES = ['왔다', '너 일루와', '쉽냐?', '어렵냐?', '스퀴즈!!!', '굿폴드', '나이스핸드', '까베이', '머함?', '엄', '아 예?'];
 export const CHAT_MS = 5000; // between two phrases of one player
 
 const RAISES = [30, 50, 70, 100, 150];

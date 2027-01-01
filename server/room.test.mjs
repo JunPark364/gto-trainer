@@ -192,7 +192,7 @@ test('the next player can start the hand while the host is gone', () => {
 
 test('a phrase every five seconds', () => {
   const room = setUp(CASH, 2);
-  assert.deepEqual([room.say(token(0), 2, 10_000), room.say(token(0), 1, 12_000), room.say(token(0), 1, 15_000), room.say(token(1), 9, 0)], [2, -1, 1, -1]);
+  assert.deepEqual([room.say(token(0), 2, 10_000), room.say(token(0), 1, 12_000), room.say(token(0), 1, 15_000), room.say(token(1), 99, 0)], [2, -1, 1, -1]);
 });
 
 test('the next hand comes when everyone has shown or passed', () => {
